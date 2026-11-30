@@ -29,6 +29,8 @@ Then visit <http://localhost:5173>.
 
 Every month-end (25, 40 or 60 seconds, your choice) rent is due, savings pay interest, prices move, loans come due, inflation nudges costs up and sometimes a surprise bill arrives. A month report shows exactly what happened to your net worth.
 
+The first time you meet Guide Tamsin, a seven-day week starts and the month clock waits. Tally two ledgers for Foreman Gus. He pays the usual piece-rate, then a weekly wage of 40 coins gross (36 after the guild’s 10% tax). You choose whether that net pay goes to the bank or stays in your purse. On day 5 a 70-coin guild due comes due. Banking the wage leaves a new clerk short; keeping it covers the bill and earns nothing. The payday window shows what 36 coins become at 2% APY in one year and in five, which is not enough to pay this week’s bill. Pay Landlady Pim, cover the gap from savings, or put the due on a tab. A tab drops your credit score by 35 (50 if you let day 7 arrive unpaid). While the tab is open the town reacts: the Exchange fee rises from 1 coin to 3, Guildhall Bonds come off the board, the auditor’s desk and the analyst’s orrery stay shut, rent is 4 coins higher, and Warden Hale, Landlady Pim, Broker Marlo and the townspeople say so. Loan Officer Basil will clear the tab and give 10 points of the score back. The rest of the drop stays. After the week, the month clock runs again and the old quests are waiting.
+
 Seven quests lead you through the town. The **Next step** card in the corner always tells you what to do and walks you there when clicked.
 
 ## Controls

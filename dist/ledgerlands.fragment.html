@@ -491,6 +491,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .card .c-amt { font-family: var(--f-num); font-size: 1.2em; color: var(--ink-soft); margin-top: 4px; }
 .choice { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 12px; }
 .choice .pbtn small { display: block; font-size: .75em; font-weight: 600; opacity: .8; }
+.choice.stack { flex-direction: column; align-items: stretch; }
+.choice.stack .pbtn { text-align: left; white-space: normal; }
+.choice.stack .pbtn small { margin-top: 3px; font-weight: 550; letter-spacing: 0; line-height: 1.35; }
 .kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; margin-right: 4px; border-radius: 4px; background: rgba(0, 0, 0, .18); font-family: var(--f-num); font-size: 1em; text-align: center; }
 .feedback { padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; background: rgba(255, 255, 255, .65); line-height: 1.45; }
 .meter { height: 8px; border-radius: 99px; background: var(--parch-2); overflow: hidden; margin: 4px 0 2px; }
@@ -1283,11 +1286,15 @@ for (const o of OBJECTS) if (o.type === 'lamp') LIGHTS.push({ x: (o.x + .5) * TS
 let S = null, mode = 'title';
 function stepPrice(p, a) { const dt = 1 / 12; return Math.max(0.5, p * Math.exp((a.mu - a.sigma * a.sigma / 2) * dt + a.sigma * Math.sqrt(dt) * gauss())); }
 function defaultSettings() { return { sound: true, vol: 0.6, monthLen: 40, daynight: true, reduceMotion: false, ui: 1, pathDots: true, zoom: 1.15, tracker: true }; }
+const WEEK_DAYS = 7, DAY_LEN = 7, WEEK_NEED = 2, WEEK_GROSS = 40, WEEK_BILL = 70, DUE_DAY = 5;
+function freshWeek() {
+  return { on: false, done: false, day: 1, dayT: 0, turned: 0, paid: false, where: null, wageNet: 0, bill: 'wait', mark: false, heard: false, sawPrice: false, sawDoor: false, owed: 0, sealed: false };
+}
 function defaultState() {
   const s = { v: 2, started: false, profile: { name: 'Traveler', shirt: SHIRTS[0], hair: HAIRS[0], skin: SKINS[1] }, settings: defaultSettings(),
     inv: Array(24).fill(null), bank: 0, vault: false, maxBank: 0, xp: {}, quests: {}, qp: {}, flags: {}, hold: {}, prices: {}, loan: null,
     credit: 650, month: 1, monthT: 0, priceIndex: 1, netHist: [], realHist: [], interestEarned: 0, pos: { x: 25, y: 23 }, asked: [],
-    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false };
+    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false, week: freshWeek() };
   SKILLS.forEach(k => s.xp[k.id] = 0);
   QUESTS.forEach(q => s.quests[q.id] = 0);
   s.inv[0] = { id: 'coins', n: 50 };
@@ -1300,6 +1307,8 @@ function mergeDefaults(s) {
   for (const k in d.settings) if (!(k in s.settings)) s.settings[k] = d.settings[k];
   for (const k in d.xp) if (!(k in s.xp)) s.xp[k] = 0;
   for (const q of QUESTS) if (!(q.id in s.quests)) s.quests[q.id] = 0;
+  if (!s.week) s.week = freshWeek();
+  else { const w = freshWeek(); for (const k in w) if (!(k in s.week)) s.week[k] = w[k]; }
   s.paused = false;
   return s;
 }
@@ -1352,9 +1361,10 @@ function payBill(n) {
 }
 const price = sym => S.prices[sym][S.prices[sym].length - 1];
 const portfolioValue = () => Object.keys(S.hold).reduce((a, k) => a + S.hold[k].n * price(k), 0);
-const netWorth = () => coins() + S.bank + portfolioValue() - (S.loan ? S.loan.bal : 0);
+const guildDebt = () => (S.week && S.week.owed) || 0;
+const netWorth = () => coins() + S.bank + portfolioValue() - (S.loan ? S.loan.bal : 0) - guildDebt();
 const lvl = id => levelOf(S.xp[id]);
-const rent = () => Math.max(1, Math.round(20 * S.priceIndex) - (lvl('budgeting') >= 10 ? 2 : 0));
+const rent = () => Math.max(1, Math.round(20 * S.priceIndex) - (lvl('budgeting') >= 10 ? 2 : 0)) + ((S.week && S.week.mark) ? 4 : 0);
 function loanTerms() {
   const sc = S.credit; let apr = sc >= 740 ? 0.09 : sc >= 670 ? 0.14 : 0.22; if (lvl('credit') >= 10) apr -= 0.02;
   const amt = sc >= 720 ? 400 : 200, n = 6, r = apr / 12, pay = amt * r / (1 - Math.pow(1 + r, -n));
@@ -1508,6 +1518,8 @@ function questStep(id) {
 }
 function objective() {
   if (!S.flags.metTamsin) return { title: 'Meet the town guide', text: 'Talk to <b>Guide Tamsin</b>, just east of you on the plaza.', target: npcById('tamsin') };
+  const wk = weekStep();
+  if (wk) return wk;
   const order = [];
   if (S.trackQuest && S.quests[S.trackQuest] === 1) order.push(S.trackQuest);
   for (const q of QUESTS) if (S.quests[q.id] === 1 && !order.includes(q.id)) order.push(q.id);
@@ -1550,7 +1562,8 @@ const name = () => esc(S.profile.name);
 
 function talkTamsin(n) {
   const first = !S.flags.metTamsin; S.flags.metTamsin = true;
-  const main = () => say(n, first ? `Welcome to Ledgerlands, ${name()}! Here coins are earned, saved, invested and sometimes lost. You grow six skills as you learn how money works.` : `Back again, ${name()}? Ask me anything.`, [
+  beginWeek();
+  const main = () => say(n, first ? `Welcome to Ledgerlands, ${name()}! This first week you will earn a wage, meet a bill, and choose what to save. You also grow six skills as you learn how money works.` : `Back again, ${name()}? Ask me anything.`, [
     { t: 'Where should I start?', f: () => say(n, 'Follow the <b>Next step</b> card in the top-left corner. Click it and you’ll walk straight there. First stop: Foreman Gus at the Counting House, for your first paycheck.', [{ t: 'Something else…', f: main }, bye]) },
     { t: 'How do I earn coins?', f: () => say(n, 'At the Counting House, north-east of here, sit at a clerk’s desk to tally ledgers. Hand them to Foreman Gus and he pays a wage, minus the guild tax.', [{ t: 'Something else…', f: main }, bye]) },
     { t: 'What happens at each month-end?', f: () => say(n, 'Watch the clock in the top-right corner. At midnight on month-end Landlady Pim collects rent, the bank pays interest, prices move and loan payments come due. You get a short report each time. Press <b>P</b> to pause whenever you like.', [{ t: 'Something else…', f: main }, bye]) },
@@ -1561,6 +1574,7 @@ function talkTamsin(n) {
 function talkGus(n) {
   const ledgers = ledgerCount(), opts = [];
   if (ledgers) opts.push({ t: `Hand in ${ledgers} ledger${ledgers > 1 ? 's' : ''}.`, f: () => handIn(n) });
+  if (S.week && S.week.on && !S.week.paid && S.week.turned >= WEEK_NEED) opts.push({ t: 'Collect my weekly wage.', f: () => openPayday() });
   if (!qs('first_pay')) opts.push(questOffer(n, 'first_pay', 'Need work? Sit at one of the clerk’s desks out front and tally receipts into ledgers. Bring me 5 and I’ll pay you, plus a bonus.', 'Good. The desks are right behind you. Click one and you’ll keep working until you stop or your pack fills up.'));
   opts.push({ t: 'How does pay work here?', f: () => say(n, 'I pay a gross wage for each ledger. The guild takes 10% as tax, and you keep the rest: your net pay. Better desks pay more, but you need more Earning skill to use them.', [{ t: 'Thanks.', f: () => talkGus(n) }]) });
   opts.push(bye);
@@ -1572,9 +1586,11 @@ function handIn(n) {
   const tax = Math.floor(gross * 0.10), net = gross - tax;
   addCoins(net); S.stats.paid += net; sfx('coin');
   if (qs('first_pay') === 1) S.qp.first_pay = (S.qp.first_pay || 0) + count;
+  let weekReady = false;
+  if (S.week && S.week.on && !S.week.paid) { S.week.turned += count; weekReady = S.week.turned >= WEEK_NEED; }
   msg(`You hand in ${count} ledger${count > 1 ? 's' : ''}. Gross pay ${gross}, guild tax ${tax}, net pay <b>${net}</b> coins.`, 'good');
   if (!S.flags.taxLesson) { S.flags.taxLesson = true; lesson('Gross vs net pay', 'Gross pay is what you earn. Net pay is what you keep after taxes. Budget with your net pay.'); }
-  say(n, `Here you go: ${gross} coins gross, minus ${tax} guild tax. That’s <b>${net} coins</b> in your purse.`, [{ t: 'Thanks, Gus.', f: () => { closeDialog(); checkQuests(); } }]);
+  say(n, `Here you go: ${gross} coins gross, minus ${tax} guild tax. That’s <b>${net} coins</b> in your purse.${weekReady ? ' Your weekly wage is ready too. Choose where it goes.' : ''}`, [{ t: 'Thanks, Gus.', f: () => { closeDialog(); checkQuests(); if (weekReady) openPayday(); } }]);
   save();
 }
 function talkOdile(n) {
@@ -1590,21 +1606,27 @@ function talkMarlo(n) {
   opts.push({ t: 'Index fund or single company?', f: () => say(n, 'An index fund owns many companies, so one failure barely hurts. Dragonfly Mining is one company: it can double or halve. Most patient investors keep the core of their money diversified.', [{ t: 'Thanks.', f: () => talkMarlo(n) }]) });
   opts.push({ t: 'What will prices do next month?', f: () => say(n, 'Nobody knows, including me. Short-term moves are mostly noise. Over many years diversified holdings have tended to grow, but never in a straight line.', [{ t: 'Thanks.', f: () => talkMarlo(n) }]) });
   opts.push(bye);
-  say(n, qs('own_meadow') === 1 ? `Holding steady? ${statusLine('own_meadow')}` : 'The Exchange! Shares, bonds and a 1-coin fee per trade.', opts);
+  say(n, S.week && S.week.mark
+    ? `I have to charge you a 3-coin fee, ${name()}, and I can’t sell Guildhall Bonds while your guild tab is open. The guild was very clear.`
+    : (qs('own_meadow') === 1 ? `Holding steady? ${statusLine('own_meadow')}` : 'The Exchange! Shares, bonds and a 1-coin fee per trade.'), opts);
 }
 function talkWren(n) {
   const opts = [{ t: 'Let me sort some expenses.', f: () => { closeDialog(); openBudget(); } }];
   if (!qs('needs_wants')) opts.push(questOffer(n, 'needs_wants', 'Most budgets fail because people mix up needs and wants. Sort 10 expenses correctly at my board and I’ll give you my spare quill.', 'Lovely. Click the board, or ask me any time.'));
   opts.push({ t: 'What is 50/30/20?', f: () => say(n, 'Split your net pay: about 50% for needs like rent and food, 30% for wants, and 20% for savings and extra debt payments. Adjust it to your life, but always know where your coins go.', [{ t: 'Thanks.', f: () => talkWren(n) }]) });
   opts.push(bye);
-  say(n, qs('needs_wants') === 1 ? `Back to sorting? ${statusLine('needs_wants')}` : 'Budget Hall. A budget is a plan for your coins before they disappear.', opts);
+  const greet = qs('needs_wants') === 1 ? `Back to sorting? ${statusLine('needs_wants')}` : 'Budget Hall. A budget is a plan for your coins before they disappear.';
+  say(n, S.week && S.week.mark ? `I saw your name on the guild board, ${name()}. A plan would have kept coins in your purse for that due. ${greet}` : greet, opts);
 }
 function talkBasil(n) {
   const opts = [{ t: 'Show me loans and my credit.', f: () => { closeDialog(); openLoan(); } }];
+  if (S.week && S.week.owed) opts.unshift({ t: `Clear my guild tab (${S.week.owed} coins).`, f: () => clearGuildTab(n) });
   if (!qs('borrower')) opts.push(questOffer(n, 'borrower', 'Credit is trust. Borrow from me, make every payment on time, and repay it all. Your score rises, and better rates follow.', 'Good. Payments come out of your purse, or your bank if your purse is short, at each month-end.'));
   opts.push({ t: 'How does my credit score work?', f: () => say(n, `It runs from 300 to 850. Paying on time raises it; missed payments and unpaid bills drop it hard. A higher score gets lower interest rates. Yours is ${S.credit}, which counts as ${creditBand(S.credit)}.`, [{ t: 'Thanks.', f: () => talkBasil(n) }]) });
   opts.push(bye);
-  say(n, qs('borrower') === 1 ? `Hello again. ${statusLine('borrower')}` : 'Credit Union. We lend, you repay, everybody stays friends.', opts);
+  say(n, S.week && S.week.mark
+    ? `Your guild tab is on my desk, ${name()}. ${S.week.owed} coins, and your score is ${S.credit}. Clear it and I’ll give you 10 points back. The rest of the drop stays.`
+    : (qs('borrower') === 1 ? `Hello again. ${statusLine('borrower')}` : 'Credit Union. We lend, you repay, everybody stays friends.'), opts);
 }
 function talkInes(n) {
   const opts = [{ t: 'Quiz me.', f: () => { closeDialog(); openQuiz(); } }];
@@ -1614,6 +1636,8 @@ function talkInes(n) {
   say(n, qs('scholar') === 1 ? `Ready for more? ${statusLine('scholar')}` : 'Welcome to the Academy. What would you like to learn?', opts);
 }
 function talkHale(n) {
+  if (S.week && S.week.mark && !S.week.heard) return say(n, `I saw your name on the guild board, ${name()}. Credit is how this town decides who to trust, and yours just fell to <b>${S.credit}</b>. While that tab is open, Marlo charges 3 coins a trade instead of 1 and will not sell Guildhall Bonds. Landlady Pim adds 4 coins to your rent. The Counting House has locked the auditor’s desk and the analyst’s orrery. Clear the tab with Basil when you can. The doors open again. The score only climbs part of the way back.`, [
+    { t: 'The town already knows.', f: () => { S.week.heard = true; closeDialog(); maybeFinishWeek(); refreshObjective(); save(); } }, bye]);
   if (!qs('too_good')) return say(n, 'Keep your wits about you. There’s talk of a stranger in the south-west alley promising guaranteed riches. Hear him out, keep your coins, and report back to me.', [{ t: 'I’ll look into it.', f: () => { startQuest('too_good'); closeDialog(); } }, bye]);
   if (qs('too_good') === 1 && S.flags.heardPitch) return say(n, 'Well? What did the stranger offer?', [{ t: '“Double your coins in a month, guaranteed.” He pays old investors with new investors’ coins.', f: () => {
     S.flags.peteArrested = true; const p = npcById('pete'); p.path = [];
@@ -1624,6 +1648,9 @@ function talkHale(n) {
   say(n, 'Quiet day, thanks to you. Remember: if it sounds too good to be true, it probably is.', [bye]);
 }
 function talkPim(n) {
+  if (S.week && S.week.bill === 'due') return openGuildDue();
+  if (S.week && S.week.mark) return say(n, `Your name is on the guild board, ${name()}. I add 4 coins to rent while that mark stands, so rent is ${rent()} coins. Pay Basil and I’ll take the surcharge off.`, [
+    { t: 'What if I can’t pay rent?', f: () => say(n, 'Then it goes on your record as another unpaid bill, and your credit score drops again. The guild tab is already doing that.', [bye]) }, bye]);
   say(n, `Rent is ${rent()} coins at each month-end. It comes from your purse, or from your bank if your purse is short. Prices creep up every month with inflation, so rent does too.${lvl('budgeting') >= 10 ? ' You’ve been reliable, so I take 2 coins off.' : ''}`, [
     { t: 'What if I can’t pay?', f: () => say(n, 'Then it goes on your record as an unpaid bill, and your credit score drops. Keep an emergency fund and that never happens.', [bye]) }, bye]);
 }
@@ -1635,11 +1662,201 @@ function talkPete(n) {
     { t: 'No thanks.', f: () => { S.flags.heardPitch = true; closeDialog(); msg('You keep your coins. Warden Hale would want to hear about this.'); } }]);
   say(n, 'Psst! Want to get rich? Truly, wildly rich?', [{ t: 'I’m listening…', f: pitch }, bye]);
 }
-function talkFolk(n) { say(n, pick(FOLK_TIPS), [bye]); }
+function talkFolk(n) {
+  if (S.week && S.week.mark) return say(n, 'Did you hear? The guild posted a tab under your name. Marlo wants three coins a trade until it’s gone, and he won’t touch bonds.', [bye]);
+  say(n, pick(FOLK_TIPS), [bye]);
+}
 function tossCoin() {
   if (!coins()) return msg('You have no coins to toss.');
   invRemove('coins', 1); sfx('coin'); floatText(player.px, player.py - 44, '−1', '#ff8a6a');
   msg('You toss a coin into the fountain and make a wish. Wishing is not a financial plan.');
+}
+
+/* ======================= first week ======================= */
+const tradeFee = () => (S.week && S.week.mark ? 3 : 1);
+function beginWeek() {
+  if (!S.week || S.week.on || S.week.done) return;
+  S.week.on = true; S.week.day = 1; S.week.dayT = 0;
+  msg('Your first week in Ledgerlands begins. A wage, a bill, and a choice about what to save.', 'quest', 'game');
+  save();
+}
+function weekActive() { return !!(S.week && S.week.on && !S.week.done); }
+function weekStep() {
+  const w = S.week;
+  if (!w || w.done) return null;
+  if (!w.on) return { title: 'Your first week', text: 'Talk to <b>Guide Tamsin</b> on the plaza. This week has a wage, a bill, and a choice about what to save.', target: npcById('tamsin') };
+  if (!w.paid) {
+    const ready = w.turned + ledgerCount(), need = WEEK_NEED - w.turned;
+    if (w.turned >= WEEK_NEED) return { title: 'Guild week · payday', text: 'Your weekly wage is ready. Talk to <b>Foreman Gus</b> and choose bank or purse.', target: npcById('gus') };
+    if (ready < WEEK_NEED) return { title: 'Guild week · the job', text: `Tally ledgers at a <b>clerk’s desk</b>: <b>${ready}</b> of ${WEEK_NEED}. Foreman Gus pays a weekly wage on top of piece-rate.`, target: nearestObj('desk') };
+    return { title: 'Guild week · payday', text: `Hand <b>${need}</b> ledger${need > 1 ? 's' : ''} to <b>Foreman Gus</b>. Then choose whether the wage goes to the bank or stays in your purse.`, target: npcById('gus') };
+  }
+  if (w.bill === 'wait') return { title: 'Guild week · the due', text: `A <b>${WEEK_BILL}-coin</b> guild due arrives on day ${DUE_DAY}. It is day <b>${w.day}</b>. Your wage is ${w.where === 'bank' ? 'in the bank' : 'in your purse'}.`, target: null };
+  if (w.bill === 'due') return { title: 'Guild due', text: `Pay <b>${WEEK_BILL}</b> coins to <b>Landlady Pim</b>, or put the due on your guild tab.`, target: npcById('pim') };
+  if (w.mark && !w.heard) return { title: 'The town noticed', text: `Your credit score is <b>${S.credit}</b>. Talk to <b>Warden Hale</b> on the plaza.`, target: npcById('hale') };
+  if (w.mark && !w.sawPrice) return { title: 'The town noticed', text: '<b>Broker Marlo</b> charges more, and Guildhall Bonds are off the board.', target: npcById('marlo') };
+  if (w.mark && !w.sawDoor) return { title: 'The town noticed', text: 'The Counting House has shut the <b>auditor’s desk</b> while your tab is open.', target: nearestObj('auditdesk') };
+  return null;
+}
+function finishWeek() {
+  const w = S.week;
+  if (!w || w.done) return;
+  w.done = true; w.on = false;
+  const line = w.mark
+    ? 'Your first week is over. The guild tab stays on the books until you pay Basil, and the town will keep treating you differently until then.'
+    : `Your first week is over. You ${w.where === 'bank' ? 'banked the wage' : 'kept the wage in your purse'}${w.bill === 'paid' ? ' and paid the guild due' : ''}.`;
+  msg(line, 'quest');
+  toast(`<h3>Week complete</h3><p>${line}</p><p class="hint2">The month clock is running again.</p>`, '', 6500);
+  refreshObjective(); markDirty('all'); save();
+}
+function maybeFinishWeek() {
+  const w = S.week;
+  if (!w || w.done || !w.mark) return;
+  if (w.heard && w.sawPrice && w.sawDoor) finishWeek();
+}
+function placeWage(where) {
+  const w = S.week;
+  if (!w || w.paid) return;
+  const gross = WEEK_GROSS, tax = Math.floor(gross * 0.10), net = gross - tax;
+  if (where === 'bank') {
+    S.bank += net; if (S.bank > S.maxBank) S.maxBank = S.bank;
+    addXP('saving', 20);
+    msg(`You bank ${net} coins of wages.`, 'good');
+  } else {
+    addCoins(net, false);
+    msg(`You keep ${net} coins of wages in your purse.`, '', 'money');
+  }
+  S.stats.paid += net;
+  w.paid = true; w.where = where; w.wageNet = net;
+  lesson(where === 'bank' ? 'Saving has a price' : 'Cash has a price', where === 'bank'
+    ? 'You chose interest. At 2% APY the growth is real and slow, and these coins are not in your purse when the guild due arrives. Withdrawing later undoes part of the save.'
+    : 'You chose cash. The bill is easier to pay, and the interest you did not earn is the price of being ready.');
+  closeWindow(); markDirty('all'); save(); refreshObjective();
+  const purse = coins(), gap = WEEK_BILL - purse;
+  toast(`<h3>Wage placed</h3><p>${where === 'bank' ? `${net} coins are in the bank.` : `${net} coins are in your purse.`} Purse now ${fmt(purse)}.</p><p class="hint2">${gap > 0 ? `The ${WEEK_BILL}-coin due will be ${gap} short if it comes from your purse.` : `The ${WEEK_BILL}-coin due is covered by your purse.`}</p>`, '', 5500);
+  if (w.day >= DUE_DAY) tryMakeDue();
+}
+function openPayday() {
+  const w = S.week;
+  if (!w || !w.on || w.paid || w.turned < WEEK_NEED) return;
+  const gross = WEEK_GROSS, tax = Math.floor(gross * 0.10), net = gross - tax;
+  const y1 = net * Math.pow(1.02, 1), y5 = net * Math.pow(1.02, 5);
+  openWindow('Payday', body => {
+    const purse = coins(), gap = Math.max(0, WEEK_BILL - purse), cover = purse + net >= WEEK_BILL;
+    body.innerHTML = `
+      <p>Foreman Gus pays this week’s wage on top of the piece-rate already in your purse: <b>${gross}</b> gross, guild tax <b>${tax}</b>, net <b>${net}</b>.</p>
+      <p>On day ${DUE_DAY} the guild due is <b>${WEEK_BILL}</b> coins, and it comes out of your purse first. Your purse holds <b>${fmt(purse)}</b> before this wage.</p>
+      <div class="stats">
+        <div class="stat"><span>Bank the ${net}</span><b>${gap ? 'Short ' + gap : 'Due covered'}</b></div>
+        <div class="stat"><span>Keep the ${net}</span><b>${cover ? 'Due covered' : 'Still short'}</b></div>
+        <div class="stat"><span>2% APY, 5 years</span><b>${fmt2(y5)}</b></div>
+      </div>
+      <div class="choice stack">
+        <button class="pbtn" data-where="bank">Bank ${net} coins<small>Purse stays ${fmt(purse)}. ${gap ? `You will be ${gap} coins short when the due hits, unless you withdraw.` : 'You can still pay the due from your purse.'} Left alone at 2% APY, ${net} becomes about ${fmt2(y1)} in a year and ${fmt2(y5)} in five. That is the interest. It will not cover a bill this week.</small></button>
+        <button class="pbtn primary" data-where="purse">Keep ${net} coins in your purse<small>Purse becomes ${fmt(purse + net)}. ${cover ? 'The due is covered.' : 'You are still short of the due.'} These coins earn nothing. You give up that interest to have them on the day the bill arrives.</small></button>
+      </div>
+      <aside class="lesson"><b>A visible tradeoff</b>Saving earns interest, but money in the bank is not in your purse when a bill comes due. Cash is ready, and idle.</aside>`;
+    body.onclick = e => { const b = e.target.closest('button'); if (!b || !b.dataset.where) return; placeWage(b.dataset.where); };
+  });
+}
+function chargeDue(auto) {
+  const w = S.week;
+  if (!w || w.bill === 'charged' || w.bill === 'missed' || w.bill === 'paid') return;
+  const hit = auto ? 50 : 35;
+  w.bill = auto ? 'missed' : 'charged';
+  w.owed = WEEK_BILL; w.mark = true;
+  S.credit = clamp(S.credit - hit, 300, 850);
+  closeWindow(); sfx('bad');
+  banner('Credit −' + hit, 'The town has your name');
+  msg(auto
+    ? `The week ended with the guild due unpaid. They put ${WEEK_BILL} coins on your tab. Credit score −${hit}, now ${S.credit}.`
+    : `You put the guild due of ${WEEK_BILL} coins on your tab. Credit score −${hit}, now ${S.credit}.`, 'bad');
+  lesson('Credit is a reputation', 'A balance you do not pay becomes a story the town tells. Your score fell, and prices and doors follow it until the tab is cleared.');
+  toast(`<h3>The town noticed</h3><p>Credit score ${S.credit} · ${creditBand(S.credit)}. Marlo’s fee is 3 coins. Guildhall Bonds are off the board. The auditor’s desk is shut. Rent is 4 coins higher.</p><p class="hint2">Warden Hale has already heard. Clear the tab with Basil when you can.</p>`, '', 8000);
+  refreshObjective(); markDirty('all'); save();
+}
+function settleDue(how) {
+  const w = S.week;
+  if (!w || w.bill !== 'due') return;
+  if (how === 'tab') return chargeDue(false);
+  if (how === 'purse') {
+    if (coins() < WEEK_BILL) return msg('Your purse is short. That is what banking the wage costs you on the day a bill arrives.', 'bad');
+    invRemove('coins', WEEK_BILL);
+    msg(`You pay the guild due of ${WEEK_BILL} coins from your purse.`, 'good');
+  } else {
+    const p = payBill(WEEK_BILL);
+    if (!p.ok) return msg('You cannot cover the due, even with savings.', 'bad');
+    msg(p.bank ? `You pay the guild due. ${p.bank} coins came back out of savings, so part of the save is undone.` : `You pay the guild due of ${WEEK_BILL} coins.`, p.bank ? '' : 'good', 'money');
+  }
+  w.bill = 'paid';
+  addXP('budgeting', 30); addXP('credit', 12);
+  S.credit = clamp(S.credit + 4, 300, 850);
+  lesson('Bills and savings are different piles', 'Paying from your purse keeps a savings plan intact. Paying from the bank spends the coins that were earning interest. Either way, an unpaid bill costs more than the interest you were chasing.');
+  closeWindow();
+  banner('Due paid', 'The guild stamps your chit');
+  refreshObjective(); markDirty('all'); save();
+}
+function openGuildDue() {
+  const w = S.week;
+  if (!w || w.bill !== 'due') return;
+  openWindow('Guild due', body => {
+    const purse = coins(), bank = Math.floor(S.bank), gap = Math.max(0, WEEK_BILL - purse);
+    body.innerHTML = `
+      <p>Landlady Pim is collecting the guild’s weekly due: <b>${WEEK_BILL}</b> coins. It is day ${w.day}. Your wage went ${w.where === 'bank' ? 'into the bank' : 'into your purse'}.</p>
+      <div class="stats">
+        <div class="stat"><span>Purse</span><b>${fmt(purse)}</b></div>
+        <div class="stat"><span>Savings</span><b>${fmt(bank)}</b></div>
+        <div class="stat"><span>If you pay cash</span><b>${gap ? 'Short ' + gap : 'Covered'}</b></div>
+      </div>
+      <div class="choice stack">
+        <button class="pbtn primary" data-pay="purse" ${purse >= WEEK_BILL ? '' : 'disabled'}>Pay ${WEEK_BILL} from your purse<small>${gap ? `You are ${gap} coins short. The wage in the bank does not count until you withdraw it.` : 'The due is covered, and your savings stay where they are.'}</small></button>
+        <button class="pbtn" data-pay="mix" ${purse + bank >= WEEK_BILL ? '' : 'disabled'}>Use savings to cover the rest<small>${bank ? `This spends coins you banked. Purse first, then the bank.` : 'You have nothing in the bank.'}</small></button>
+        <button class="pbtn" data-pay="tab">Put ${WEEK_BILL} on your guild tab<small>Credit score −35, down to ${clamp(S.credit - 35, 300, 850)}. The town will change its prices and shut a door until you clear it with Basil.</small></button>
+      </div>
+      <aside class="lesson"><b>A bill comes due</b>Interest at 2% APY does not arrive in time to pay this week’s bill. The tradeoff you chose at payday is the reason this window looks the way it does.</aside>`;
+    body.onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled || !b.dataset.pay) return; settleDue(b.dataset.pay); };
+  });
+}
+function tryMakeDue() {
+  const w = S.week;
+  if (!w || !w.on || w.bill !== 'wait' || !w.paid) return;
+  if (w.day < DUE_DAY) return;
+  w.bill = 'due';
+  sfx('tick');
+  banner('Guild due', WEEK_BILL + ' coins, payable now');
+  msg(`The guild due of ${WEEK_BILL} coins is payable. Landlady Pim is collecting it.`, 'bad');
+  refreshObjective(); save();
+  openGuildDue();
+}
+function clearGuildTab(n) {
+  const w = S.week, owed = w.owed;
+  if (coins() + S.bank < owed) return say(n, `The tab is ${owed} coins. Between your purse and the bank you are short.`, [{ t: 'I’ll be back.', f: closeDialog }]);
+  const p = payBill(owed), before = S.credit;
+  S.credit = clamp(S.credit + 10, 300, 850);
+  w.mark = false; w.owed = 0; w.bill = 'paid'; w.heard = true; w.sawPrice = true; w.sawDoor = true;
+  msg(`You clear the guild tab of ${owed} coins.${p.bank ? ` ${p.bank} came from savings.` : ''} Credit score ${before} → ${S.credit}.`, 'good');
+  lesson('Paying a past-due bill', 'Clearing the balance stops the extra fees and opens the doors. It does not erase the missed payment. Ten points come back. The rest of the drop stays.');
+  say(n, 'Paid. I can only give you 10 points back. Marlo’s fee is 1 coin again, bonds are back on the board, and the Counting House will open the better desks.', [{ t: 'Thank you.', f: () => { closeDialog(); finishWeek(); } }]);
+  markDirty('all'); save();
+}
+function onWeekEnd() {
+  const w = S.week;
+  if (!w.paid) return;
+  if (w.bill === 'wait') tryMakeDue();
+  if (w.bill === 'due') chargeDue(true);
+  else if (!w.mark && w.bill === 'paid') finishWeek();
+}
+function weekTick(dt) {
+  const w = S.week;
+  if (!w || !w.on || w.done) return;
+  if (w.day >= WEEK_DAYS) { if (!w.sealed) { w.sealed = true; onWeekEnd(); } return; }
+  w.dayT += dt;
+  if (w.dayT < DAY_LEN) return;
+  w.dayT -= DAY_LEN; w.day++;
+  if (w.day === DUE_DAY) tryMakeDue();
+  else msg(`Day ${w.day} of your first week.`, 'month');
+  refreshObjective();
+  if (w.day >= WEEK_DAYS && !w.sealed) { w.sealed = true; onWeekEnd(); }
 }
 
 /* ======================= windows ======================= */
@@ -1710,6 +1927,7 @@ function sparkline(cv, data, color) {
   circ(c, X(data.length - 1), Y(data[data.length - 1]), 3, color);
 }
 function openMarket() {
+  if (S.week && S.week.mark) { S.week.sawPrice = true; maybeFinishWeek(); }
   openWindow('The Exchange', body => {
     const render = () => {
       const pv = portfolioValue(), cost = Object.keys(S.hold).reduce((a, k) => a + S.hold[k].cost, 0), held = Object.keys(S.hold);
@@ -1718,29 +1936,31 @@ function openMarket() {
         ${held.length ? `<div class="note">Your mix</div><div class="alloc">${held.map(k => `<i style="width:${(S.hold[k].n * price(k) / pv * 100).toFixed(1)}%;background:${ASSETS[k].color}"></i>`).join('')}</div>
           <div class="alloc-legend">${held.map(k => `<span><i style="background:${ASSETS[k].color}"></i>${k} ${(S.hold[k].n * price(k) / pv * 100).toFixed(0)}%</span>`).join('')}</div>` : '<p class="note">You don’t own any assets yet. Start small: one share of the index fund is a fine first step.</p>'}
         ${Object.keys(ASSETS).map(sym => {
-          const a = ASSETS[sym], h = S.prices[sym], p = price(sym), m1 = p / h[h.length - 2] - 1, y1 = p / h[Math.max(0, h.length - 13)] - 1, hd = S.hold[sym], locked = lvl('investing') < a.req;
+          const a = ASSETS[sym], h = S.prices[sym], p = price(sym), m1 = p / h[h.length - 2] - 1, y1 = p / h[Math.max(0, h.length - 13)] - 1, hd = S.hold[sym];
+          const tabLocked = !!(S.week && S.week.mark && sym === 'BOND'), locked = lvl('investing') < a.req || tabLocked;
           return `<div class="asset"><div><h3><i class="dot" style="background:${a.color}"></i>${a.name}<span class="tick">${sym}</span></h3><div class="blurb">${a.blurb}</div>
             <div><span class="px">${fmt2(p)}</span> <span class="${m1 >= 0 ? 'good' : 'bad'}">${pct(m1)} this month</span> · <span class="${y1 >= 0 ? 'good' : 'bad'}">${pct(y1)} in 12 months</span></div>
             <div class="note">${hd && hd.n ? `You own <b>${hd.n}</b> share${hd.n > 1 ? 's' : ''}, worth ${fmt2(hd.n * p)} (paid ${fmt2(hd.cost)})` : 'You own none.'}</div></div>
             <canvas data-spark="${sym}" aria-label="${a.name} price, last 36 months"></canvas>
-            <div class="trade">${locked ? `<span class="lock">Unlocks at Investing level ${a.req}. Practise with safer assets first.</span>` : `
+            <div class="trade">${locked ? `<span class="lock">${tabLocked ? 'The guild has asked Marlo not to sell bonds while your tab is open.' : `Unlocks at Investing level ${a.req}. Practise with safer assets first.`}</span>` : `
               ${stepper('q-' + sym, 1, 999)}
               <button class="pbtn primary" data-buy="${sym}"></button>
               <button class="pbtn" data-sell="${sym}" ${hd && hd.n ? '' : 'disabled'}></button>
               <button class="pbtn ghost" data-sellall="${sym}" ${hd && hd.n ? '' : 'disabled'}>Sell all</button>`}</div></div>`;
         }).join('')}
-        <p class="note">Each trade costs a 1-coin fee. Prices change at each month-end.</p>
+        <p class="note">Each trade costs a ${tradeFee()}-coin fee.${S.week && S.week.mark ? ' Yours is 3 while the guild tab is open.' : ''} Prices change at each month-end.</p>
         <aside class="lesson"><b>Risk, return and diversification</b>Riskier assets can grow faster, but they also fall harder. Owning many companies through an index fund spreads that risk. Frequent trading adds up in fees, and last month’s move says little about next month’s.</aside>`;
       body.querySelectorAll('canvas[data-spark]').forEach(cv => sparkline(cv, S.prices[cv.dataset.spark].slice(-36), ASSETS[cv.dataset.spark].color));
       sync();
     };
     const sync = () => { for (const sym in ASSETS) { const inp = document.getElementById('q-' + sym); if (!inp) continue; const n = Math.max(1, readAmt('q-' + sym, 999)), p = price(sym), hd = S.hold[sym];
-      const buy = body.querySelector(`[data-buy="${sym}"]`), sell = body.querySelector(`[data-sell="${sym}"]`), cost = Math.ceil(p * n) + 1;
+      const buy = body.querySelector(`[data-buy="${sym}"]`), sell = body.querySelector(`[data-sell="${sym}"]`), fee = tradeFee(), cost = Math.ceil(p * n) + fee;
+      if (!buy) continue;
       buy.textContent = `Buy ${n} · ${fmt(cost)} coins`; buy.disabled = coins() < cost;
-      const sn = Math.min(n, hd ? hd.n : 0); sell.textContent = sn ? `Sell ${sn} · ${fmt(Math.max(0, Math.floor(p * sn) - 1))} coins` : 'Sell'; sell.disabled = !sn; } };
+      const sn = Math.min(n, hd ? hd.n : 0); sell.textContent = sn ? `Sell ${sn} · ${fmt(Math.max(0, Math.floor(p * sn) - fee))} coins` : 'Sell'; sell.disabled = !sn; } };
     body.oninput = e => { if (e.target.id && e.target.id.startsWith('q-')) sync(); };
     const sell = (sym, n) => {
-      const hd = S.hold[sym]; if (!hd || !hd.n) return; n = Math.min(n, hd.n); const p = price(sym), proceeds = Math.max(0, Math.floor(p * n) - 1);
+      const hd = S.hold[sym]; if (!hd || !hd.n) return; n = Math.min(n, hd.n); const p = price(sym), proceeds = Math.max(0, Math.floor(p * n) - tradeFee());
       const basis = hd.cost * n / hd.n; hd.cost -= basis; hd.n -= n; if (!hd.n) delete S.hold[sym];
       if (!invAdd('coins', proceeds)) { S.bank += proceeds; msg('Your pack is full, so the proceeds went to your bank.'); }
       sfx('coin'); const g = proceeds - basis;
@@ -1753,7 +1973,8 @@ function openMarket() {
       const sym = b.dataset.buy || b.dataset.sell || b.dataset.sellall; if (!sym) return;
       const n = Math.max(1, readAmt('q-' + sym, 999)), p = price(sym);
       if (b.dataset.buy) {
-        const cost = Math.ceil(p * n) + 1; if (coins() < cost) return;
+        if (S.week && S.week.mark && sym === 'BOND') return msg('Marlo will not sell Guildhall Bonds while your guild tab is open.', 'bad');
+        const cost = Math.ceil(p * n) + tradeFee(); if (coins() < cost) return;
         invRemove('coins', cost); const hd = S.hold[sym] || (S.hold[sym] = { n: 0, cost: 0 }); hd.n += n; hd.cost += cost; sfx('coin');
         msg(`You buy ${n} ${sym} for ${cost} coins, fee included.`, '', 'money');
         if (!S.flags.firstBuy) { S.flags.firstBuy = true; addXP('investing', 40); lesson('Owning shares', 'You now own a small piece of what you bought. Its value rises and falls every month. Invest money you won’t need soon.'); }
@@ -1963,6 +2184,11 @@ function interact(target) {
 function runAction(t) {
   if (t.kind === 'npc') { if (t.wander) t.path = []; t.talk(t); return; }
   if (t.item) {
+    if (S.week && S.week.mark && (t.type === 'auditdesk' || t.type === 'terminal')) {
+      sfx('bad'); S.week.sawDoor = true;
+      msg('The Counting House has you on a cash-only watch while your guild tab is open. These desks stay shut until Basil clears it.', 'bad');
+      maybeFinishWeek(); save(); return;
+    }
     if (lvl('earning') < t.req) { sfx('bad'); return msg(`You need Earning level ${t.req} to use the ${t.name.toLowerCase()}. You’re level ${lvl('earning')}.`, 'bad', 'game'); }
     if (!invFree()) return msg('Your pack is full. Hand your ledgers to Foreman Gus.', 'bad', 'game');
     player.action = t; player.actT = 2.4; msg(`You sit down at the ${t.name.toLowerCase()} and start working. Click anywhere to stop.`);
@@ -1976,7 +2202,9 @@ function skillTick() {
   if (Math.random() < chance) {
     if (!invAdd(t.item, 1)) { player.action = null; return msg('Your pack is full. Hand your ledgers to Foreman Gus.', 'bad', 'game'); }
     S.stats.ledgers++; addXP('earning', t.xp); floatText(player.px, player.py - 44, '+1 ' + ITEMS[t.item].name.split(' ').pop(), '#f2ead6');
-    if (!invFree()) { player.action = null; msg('Your pack is full. Hand your ledgers to Foreman Gus.', 'bad', 'game'); }
+    if (weekActive() && !S.week.paid && ledgerCount() >= WEEK_NEED - S.week.turned) {
+      player.action = null; msg('That’s enough ledgers for this week’s wage. Hand them to Foreman Gus.', 'quest', 'game');
+    } else if (!invFree()) { player.action = null; msg('Your pack is full. Hand your ledgers to Foreman Gus.', 'bad', 'game'); }
     else if (qs('first_pay') === 1 && ledgerCount() === Math.max(1, 5 - (S.qp.first_pay || 0))) msg('That’s enough ledgers for Gus. Hand them in, or keep working.', 'quest', 'game');
   } else floatText(player.px, player.py - 44, 'lost count', '#cfc4ae');
   save();
@@ -2548,7 +2776,7 @@ function renderPanel(force) {
     body.innerHTML = `<div class="qlist">${QUESTS.map(q => { const st = S.quests[q.id]; return `<button class="qitem s${st}" data-q="${q.id}" aria-pressed="${qSel === q.id}"><span class="st"></span><span>${esc(q.name)}${S.trackQuest === q.id && st === 1 ? ' ★' : ''}</span><small>${['Not started', 'In progress', 'Done'][st]}</small>${st === 1 ? `<span class="meter"><i style="width:${(q.frac(S) * 100).toFixed(0)}%"></i></span>` : ''}</button>`; }).join('')}</div>
       <p class="hint">${done} of ${QUESTS.length} complete.</p>${qSel ? questDetail(qSel) : ''}`;
   } else if (tab === 'ledger') {
-    const pv = portfolioValue(), debt = S.loan ? S.loan.bal : 0, nw = netWorth(), rep = S.lastReport;
+    const pv = portfolioValue(), debt = (S.loan ? S.loan.bal : 0) + guildDebt(), nw = netWorth(), rep = S.lastReport;
     body.innerHTML = `<h3 class="sec-h">Balance sheet</h3><table class="ledger"><tbody>
       <tr><td>Purse</td><td>${fmt(coins())}</td></tr><tr><td>Savings (${S.vault ? '5%' : '2%'} APY)</td><td>${fmt2(S.bank)}</td></tr><tr><td>Investments</td><td>${fmt2(pv)}</td></tr>
       <tr><td>Debt</td><td class="${debt ? 'neg' : ''}">${debt ? '−' + fmt2(debt) : '0'}</td></tr><tr class="sum"><td>Net worth</td><td>${fmt2(nw)}</td></tr>
@@ -2557,7 +2785,8 @@ function renderPanel(force) {
       <h3 class="sec-h">${rep ? `Month ${rep.month} report` : 'Monthly report'}</h3>
       ${rep ? `<table class="ledger"><tbody>${rep.rows.map(([l, v]) => `<tr><td>${esc(l)}</td><td class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${v ? signed(v) : '—'}</td></tr>`).join('')}<tr class="sum"><td>Net worth change</td><td class="${rep.delta >= 0 ? 'pos' : 'neg'}">${signed(rep.delta)}</td></tr></tbody></table>` : '<p class="hint">Your first report arrives at the first month-end.</p>'}
       <h3 class="sec-h">Town facts</h3><table class="ledger"><tbody>
-      <tr><td>Price level</td><td>${(S.priceIndex * 100).toFixed(1)}</td></tr><tr><td>Rent next month-end</td><td>${rent()}</td></tr><tr><td>Credit score</td><td>${S.credit} · ${creditBand(S.credit)}</td></tr>
+      <tr><td>Price level</td><td>${(S.priceIndex * 100).toFixed(1)}</td></tr><tr><td>Rent next month-end</td><td>${rent()}${S.week && S.week.mark ? ' (includes 4 for the guild tab)' : ''}</td></tr><tr><td>Credit score</td><td>${S.credit} · ${creditBand(S.credit)}</td></tr>
+      ${S.week && S.week.owed ? `<tr><td>Guild tab</td><td class="neg">${S.week.owed} coins · town watching</td></tr>` : ''}
       <tr><td>Net pay earned</td><td>${fmt(S.stats.paid)}</td></tr><tr><td>Interest earned</td><td>${fmt2(S.interestEarned)}</td></tr></tbody></table>
       <p class="hint">The gap between the two chart lines is inflation: the same coins buy a little less every month.</p>`;
     drawNW($('#nwchart'));
@@ -2760,13 +2989,25 @@ function update(dt, t) {
   const winOpen = !win.el.hidden, paused = winOpen || S.paused;
   $('#clock').classList.toggle('paused', paused);
   const sky = timeOfDay(); $('#clock').classList.toggle('is-night', sky.night > .55); $('#clock').classList.toggle('is-dusk', sky.warm > .2 && sky.night <= .55);
-  if (!paused) { S.monthT += dt; if (S.monthT >= S.settings.monthLen) { S.monthT -= S.settings.monthLen; monthEnd(); } }
+  if (!paused) {
+    if (weekActive()) weekTick(dt);
+    else { S.monthT += dt; if (S.monthT >= S.settings.monthLen) { S.monthT -= S.settings.monthLen; monthEnd(); } }
+  }
   objT -= dt; if (objT <= 0) { objT = .4; refreshObjective(); }
   uiT -= dt; if (uiT <= 0) { uiT = .25;
-    $('#clock-month').textContent = `Month ${((S.month - 1) % 12) + 1}`; $('#clock-year').textContent = `Year ${Math.floor((S.month - 1) / 12) + 1}`;
-    $('#clock-fill').style.width = (S.monthT / S.settings.monthLen * 100).toFixed(1) + '%';
-    const secs = Math.ceil(S.settings.monthLen - S.monthT);
-    $('#clock-state').textContent = S.paused ? 'Paused · press P' : winOpen ? 'Paused while reading' : `Rent ${rent()} due in ${secs}s`;
+    if (weekActive()) {
+      const w = S.week;
+      $('#clock-month').textContent = `Day ${w.day}`; $('#clock-year').textContent = 'Week 1';
+      $('#clock-fill').style.width = ((w.day >= WEEK_DAYS ? 1 : w.dayT / DAY_LEN) * 100).toFixed(1) + '%';
+      const left = Math.max(0, WEEK_NEED - w.turned - ledgerCount());
+      const beat = w.bill === 'due' ? `Guild due: ${WEEK_BILL} now` : w.mark ? `Credit ${S.credit} · town watching` : !w.paid ? (left ? `Wage after ${left} more` : 'Wage ready at Gus') : `Due on day ${DUE_DAY}`;
+      $('#clock-state').textContent = S.paused ? 'Paused · press P' : winOpen ? 'Paused while reading' : beat;
+    } else {
+      $('#clock-month').textContent = `Month ${((S.month - 1) % 12) + 1}`; $('#clock-year').textContent = `Year ${Math.floor((S.month - 1) / 12) + 1}`;
+      $('#clock-fill').style.width = (S.monthT / S.settings.monthLen * 100).toFixed(1) + '%';
+      const secs = Math.ceil(S.settings.monthLen - S.monthT);
+      $('#clock-state').textContent = S.paused ? 'Paused · press P' : winOpen ? 'Paused while reading' : `Rent ${rent()} due in ${secs}s`;
+    }
     $('#btn-pause').setAttribute('aria-label', S.paused ? 'Resume the clock' : 'Pause the clock');
   }
 }

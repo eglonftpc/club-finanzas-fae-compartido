@@ -482,6 +482,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .card .c-amt { font-family: var(--f-num); font-size: 1.2em; color: var(--ink-soft); margin-top: 4px; }
 .choice { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 12px; }
 .choice .pbtn small { display: block; font-size: .75em; font-weight: 600; opacity: .8; }
+.choice.stack { flex-direction: column; align-items: stretch; }
+.choice.stack .pbtn { text-align: left; white-space: normal; }
+.choice.stack .pbtn small { margin-top: 3px; font-weight: 550; letter-spacing: 0; line-height: 1.35; }
 .kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; margin-right: 4px; border-radius: 4px; background: rgba(0, 0, 0, .18); font-family: var(--f-num); font-size: 1em; text-align: center; }
 .feedback { padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; background: rgba(255, 255, 255, .65); line-height: 1.45; }
 .meter { height: 8px; border-radius: 99px; background: var(--parch-2); overflow: hidden; margin: 4px 0 2px; }
