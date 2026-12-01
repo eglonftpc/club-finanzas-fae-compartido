@@ -171,9 +171,9 @@ for (const o of OBJECTS) if (o.type === 'lamp') LIGHTS.push({ x: (o.x + .5) * TS
 let S = null, mode = 'title';
 function stepPrice(p, a) { const dt = 1 / 12; return Math.max(0.5, p * Math.exp((a.mu - a.sigma * a.sigma / 2) * dt + a.sigma * Math.sqrt(dt) * gauss())); }
 function defaultSettings() { return { sound: true, vol: 0.6, monthLen: 40, daynight: true, reduceMotion: false, ui: 1, pathDots: true, zoom: 1.15, tracker: true }; }
-const WEEK_DAYS = 7, DAY_LEN = 7, WEEK_NEED = 2, WEEK_GROSS = 40, WEEK_BILL = 70, DUE_DAY = 5;
+const WEEK_DAYS = 7, DAY_LEN = 7, WEEK_NEED = 2, WEEK_GROSS = 40, WEEK_BILL = 70, DUE_DAY = 5, TAB_RESTORE = 15;
 function freshWeek() {
-  return { on: false, done: false, day: 1, dayT: 0, turned: 0, paid: false, where: null, wageNet: 0, bill: 'wait', mark: false, heard: false, sawPrice: false, sawDoor: false, owed: 0, sealed: false };
+  return { on: false, done: false, day: 1, dayT: 0, turned: 0, paid: false, where: null, wageNet: 0, bill: 'wait', mark: false, heard: false, sawPrice: false, sawDoor: false, owed: 0, sealed: false, principal: 0, hit: 0, restored: 0, cleared: false, sawDoorOpen: false, sawBondsOpen: false, heardOpen: false, pimBack: false, folkBack: false };
 }
 function defaultState() {
   const s = { v: 2, started: false, profile: { name: 'Traveler', shirt: SHIRTS[0], hair: HAIRS[0], skin: SKINS[1] }, settings: defaultSettings(),
@@ -493,6 +493,8 @@ function talkMarlo(n) {
   opts.push(bye);
   say(n, S.week && S.week.mark
     ? `I have to charge you a 3-coin fee, ${name()}, and I can’t sell Guildhall Bonds while your guild tab is open. The guild was very clear.`
+    : S.week && S.week.cleared
+    ? `Your name is off the board, ${name()}. One coin a trade again, and Guildhall Bonds are back on the board. Go on, look.`
     : (qs('own_meadow') === 1 ? `Holding steady? ${statusLine('own_meadow')}` : 'The Exchange! Shares, bonds and a 1-coin fee per trade.'), opts);
 }
 function talkWren(n) {
@@ -505,12 +507,14 @@ function talkWren(n) {
 }
 function talkBasil(n) {
   const opts = [{ t: 'Show me loans and my credit.', f: () => { closeDialog(); openLoan(); } }];
-  if (S.week && S.week.owed) opts.unshift({ t: `Clear my guild tab (${S.week.owed} coins).`, f: () => clearGuildTab(n) });
+  if (S.week && S.week.owed) opts.unshift({ t: `Pay my guild tab down (${S.week.owed} coins).`, f: () => openPaydown() });
   if (!qs('borrower')) opts.push(questOffer(n, 'borrower', 'Credit is trust. Borrow from me, make every payment on time, and repay it all. Your score rises, and better rates follow.', 'Good. Payments come out of your purse, or your bank if your purse is short, at each month-end.'));
   opts.push({ t: 'How does my credit score work?', f: () => say(n, `It runs from 300 to 850. Paying on time raises it; missed payments and unpaid bills drop it hard. A higher score gets lower interest rates. Yours is ${S.credit}, which counts as ${creditBand(S.credit)}.`, [{ t: 'Thanks.', f: () => talkBasil(n) }]) });
   opts.push(bye);
-  say(n, S.week && S.week.mark
-    ? `Your guild tab is on my desk, ${name()}. ${S.week.owed} coins, and your score is ${S.credit}. Clear it and I’ll give you 10 points back. The rest of the drop stays.`
+  say(n, S.week && S.week.owed
+    ? `Your guild tab is on my desk, ${name()}. ${S.week.owed} coins, and your score is ${S.credit}. Pay it down. Each payment lifts the score a little. The doors stay shut until the balance is zero, and you will not get the whole drop back.`
+    : S.week && S.week.cleared
+    ? `The board is clean, ${name()}. Your score is ${S.credit}. ${S.week.restored} points came back with the payments. The rest of that drop stays, but the town has opened up: one-coin trades, bonds, and the auditor’s desk.`
     : (qs('borrower') === 1 ? `Hello again. ${statusLine('borrower')}` : 'Credit Union. We lend, you repay, everybody stays friends.'), opts);
 }
 function talkInes(n) {
@@ -521,8 +525,10 @@ function talkInes(n) {
   say(n, qs('scholar') === 1 ? `Ready for more? ${statusLine('scholar')}` : 'Welcome to the Academy. What would you like to learn?', opts);
 }
 function talkHale(n) {
-  if (S.week && S.week.mark && !S.week.heard) return say(n, `I saw your name on the guild board, ${name()}. Credit is how this town decides who to trust, and yours just fell to <b>${S.credit}</b>. While that tab is open, Marlo charges 3 coins a trade instead of 1 and will not sell Guildhall Bonds. Landlady Pim adds 4 coins to your rent. The Counting House has locked the auditor’s desk and the analyst’s orrery. Clear the tab with Basil when you can. The doors open again. The score only climbs part of the way back.`, [
+  if (S.week && S.week.mark && !S.week.heard) return say(n, `I saw your name on the guild board, ${name()}. Credit is how this town decides who to trust, and yours just fell to <b>${S.credit}</b>. While that tab is open, Marlo charges 3 coins a trade instead of 1 and will not sell Guildhall Bonds. Landlady Pim adds 4 coins to your rent. The Counting House has locked the auditor’s desk and the analyst’s orrery. Pay the tab down with Basil. The doors open when the balance hits zero. The score only climbs part of the way back.`, [
     { t: 'The town already knows.', f: () => { S.week.heard = true; closeDialog(); maybeFinishWeek(); refreshObjective(); save(); } }, bye]);
+  if (S.week && S.week.cleared && !S.week.heardOpen) return say(n, `I watched them wipe the board, ${name()}. Your score is <b>${S.credit}</b>, not what it was, but the cash-only watch is over. The auditor’s desk will answer, and Marlo is selling bonds at a 1-coin fee again.`, [
+    { t: 'I’ll go see.', f: () => { S.week.heardOpen = true; closeDialog(); refreshObjective(); save(); } }, bye]);
   if (!qs('too_good')) return say(n, 'Keep your wits about you. There’s talk of a stranger in the south-west alley promising guaranteed riches. Hear him out, keep your coins, and report back to me.', [{ t: 'I’ll look into it.', f: () => { startQuest('too_good'); closeDialog(); } }, bye]);
   if (qs('too_good') === 1 && S.flags.heardPitch) return say(n, 'Well? What did the stranger offer?', [{ t: '“Double your coins in a month, guaranteed.” He pays old investors with new investors’ coins.', f: () => {
     S.flags.peteArrested = true; const p = npcById('pete'); p.path = [];
@@ -534,8 +540,10 @@ function talkHale(n) {
 }
 function talkPim(n) {
   if (S.week && S.week.bill === 'due') return openGuildDue();
-  if (S.week && S.week.mark) return say(n, `Your name is on the guild board, ${name()}. I add 4 coins to rent while that mark stands, so rent is ${rent()} coins. Pay Basil and I’ll take the surcharge off.`, [
+  if (S.week && S.week.mark) return say(n, `Your name is on the guild board, ${name()}. I add 4 coins to rent while that mark stands, so rent is ${rent()} coins. Pay the tab down with Basil and I’ll take the surcharge off.`, [
     { t: 'What if I can’t pay rent?', f: () => say(n, 'Then it goes on your record as another unpaid bill, and your credit score drops again. The guild tab is already doing that.', [bye]) }, bye]);
+  if (S.week && S.week.cleared && !S.week.pimBack) return say(n, `I took the extra 4 coins off your rent, ${name()}. It is ${rent()} coins again. A paid tab is a different story from an open one.`, [
+    { t: 'Thank you.', f: () => { S.week.pimBack = true; closeDialog(); save(); } }, bye]);
   say(n, `Rent is ${rent()} coins at each month-end. It comes from your purse, or from your bank if your purse is short. Prices creep up every month with inflation, so rent does too.${lvl('budgeting') >= 10 ? ' You’ve been reliable, so I take 2 coins off.' : ''}`, [
     { t: 'What if I can’t pay?', f: () => say(n, 'Then it goes on your record as an unpaid bill, and your credit score drops. Keep an emergency fund and that never happens.', [bye]) }, bye]);
 }
@@ -549,6 +557,8 @@ function talkPete(n) {
 }
 function talkFolk(n) {
   if (S.week && S.week.mark) return say(n, 'Did you hear? The guild posted a tab under your name. Marlo wants three coins a trade until it’s gone, and he won’t touch bonds.', [bye]);
+  if (S.week && S.week.cleared && !S.week.folkBack) return say(n, 'They wiped your name off the guild board. Marlo is back to a coin a trade, and he’ll sell bonds again.', [
+    { t: 'Good to hear.', f: () => { S.week.folkBack = true; closeDialog(); save(); } }, bye]);
   say(n, pick(FOLK_TIPS), [bye]);
 }
 function tossCoin() {
@@ -568,7 +578,16 @@ function beginWeek() {
 function weekActive() { return !!(S.week && S.week.on && !S.week.done); }
 function weekStep() {
   const w = S.week;
-  if (!w || w.done) return null;
+  if (!w) return null;
+  if (w.owed > 0 && w.mark) {
+    if (!w.heard) return { title: 'The town noticed', text: `Your credit score is <b>${S.credit}</b>. Talk to <b>Warden Hale</b> on the plaza.`, target: npcById('hale') };
+    if (!w.sawPrice) return { title: 'The town noticed', text: '<b>Broker Marlo</b> charges more, and Guildhall Bonds are off the board.', target: npcById('marlo') };
+    if (!w.sawDoor) return { title: 'The town noticed', text: 'The Counting House has shut the <b>auditor’s desk</b> while your tab is open.', target: nearestObj('auditdesk') };
+    return { title: 'Pay the tab down', text: `The guild tab is <b>${w.owed}</b> coins and your score is <b>${S.credit}</b>. Pay <b>Loan Officer Basil</b>. The auditor’s desk and Guildhall Bonds open when the balance hits zero.`, target: npcById('basil') };
+  }
+  if (w.cleared && !w.sawDoorOpen) return { title: 'The desk is open', text: `Credit is <b>${S.credit}</b>. The cash-only watch is gone. Try the <b>auditor’s desk</b>.`, target: nearestObj('auditdesk') };
+  if (w.cleared && !w.sawBondsOpen) return { title: 'Bonds are back', text: `<b>Broker Marlo</b> sells Guildhall Bonds again, and the fee is 1 coin.`, target: npcById('marlo') };
+  if (w.done) return null;
   if (!w.on) return { title: 'Your first week', text: 'Talk to <b>Guide Tamsin</b> on the plaza. This week has a wage, a bill, and a choice about what to save.', target: npcById('tamsin') };
   if (!w.paid) {
     const ready = w.turned + ledgerCount(), need = WEEK_NEED - w.turned;
@@ -578,9 +597,6 @@ function weekStep() {
   }
   if (w.bill === 'wait') return { title: 'Guild week · the due', text: `A <b>${WEEK_BILL}-coin</b> guild due arrives on day ${DUE_DAY}. It is day <b>${w.day}</b>. Your wage is ${w.where === 'bank' ? 'in the bank' : 'in your purse'}.`, target: null };
   if (w.bill === 'due') return { title: 'Guild due', text: `Pay <b>${WEEK_BILL}</b> coins to <b>Landlady Pim</b>, or put the due on your guild tab.`, target: npcById('pim') };
-  if (w.mark && !w.heard) return { title: 'The town noticed', text: `Your credit score is <b>${S.credit}</b>. Talk to <b>Warden Hale</b> on the plaza.`, target: npcById('hale') };
-  if (w.mark && !w.sawPrice) return { title: 'The town noticed', text: '<b>Broker Marlo</b> charges more, and Guildhall Bonds are off the board.', target: npcById('marlo') };
-  if (w.mark && !w.sawDoor) return { title: 'The town noticed', text: 'The Counting House has shut the <b>auditor’s desk</b> while your tab is open.', target: nearestObj('auditdesk') };
   return null;
 }
 function finishWeek() {
@@ -649,7 +665,7 @@ function chargeDue(auto) {
   if (!w || w.bill === 'charged' || w.bill === 'missed' || w.bill === 'paid') return;
   const hit = auto ? 50 : 35;
   w.bill = auto ? 'missed' : 'charged';
-  w.owed = WEEK_BILL; w.mark = true;
+  w.owed = WEEK_BILL; w.principal = WEEK_BILL; w.hit = hit; w.restored = 0; w.cleared = false; w.mark = true;
   S.credit = clamp(S.credit - hit, 300, 850);
   closeWindow(); sfx('bad');
   banner('Credit −' + hit, 'The town has your name');
@@ -713,16 +729,82 @@ function tryMakeDue() {
   refreshObjective(); save();
   openGuildDue();
 }
-function clearGuildTab(n) {
-  const w = S.week, owed = w.owed;
-  if (coins() + S.bank < owed) return say(n, `The tab is ${owed} coins. Between your purse and the bank you are short.`, [{ t: 'I’ll be back.', f: closeDialog }]);
-  const p = payBill(owed), before = S.credit;
-  S.credit = clamp(S.credit + 10, 300, 850);
-  w.mark = false; w.owed = 0; w.bill = 'paid'; w.heard = true; w.sawPrice = true; w.sawDoor = true;
-  msg(`You clear the guild tab of ${owed} coins.${p.bank ? ` ${p.bank} came from savings.` : ''} Credit score ${before} → ${S.credit}.`, 'good');
-  lesson('Paying a past-due bill', 'Clearing the balance stops the extra fees and opens the doors. It does not erase the missed payment. Ten points come back. The rest of the drop stays.');
-  say(n, 'Paid. I can only give you 10 points back. Marlo’s fee is 1 coin again, bonds are back on the board, and the Counting House will open the better desks.', [{ t: 'Thank you.', f: () => { closeDialog(); finishWeek(); } }]);
-  markDirty('all'); save();
+function tabGain(n) {
+  const w = S.week;
+  if (!w || n <= 0) return 0;
+  const principal = w.principal || WEEK_BILL;
+  const paidSoFar = principal - w.owed + n;
+  const target = n >= w.owed ? TAB_RESTORE : Math.floor(TAB_RESTORE * paidSoFar / principal);
+  return Math.max(0, target - (w.restored || 0));
+}
+function applyTabPayment(n) {
+  const w = S.week;
+  if (!w || w.owed <= 0) return false;
+  const afford = Math.floor(coins() + S.bank);
+  n = Math.min(w.owed, afford, Math.floor(n));
+  if (n < 1) return false;
+  const gain = tabGain(n), before = S.credit, p = payBill(n);
+  if (!p.ok) return false;
+  w.owed -= n;
+  w.restored = (w.restored || 0) + gain;
+  if (gain) S.credit = clamp(S.credit + gain, 300, 850);
+  addXP('credit', 10 + gain);
+  sfx('coin');
+  floatText(player.px, player.py - 44, `−${n}`, '#ff8a6a');
+  if (w.owed <= 0) {
+    w.owed = 0; w.mark = false; w.bill = 'paid'; w.cleared = true; w.sawDoorOpen = false; w.sawBondsOpen = false;
+    banner('Tab cleared', 'The town takes your name down');
+    msg(`You pay the guild tab off.${p.bank ? ` ${p.bank} coins came from savings.` : ''} Credit score ${before} → ${S.credit}. Marlo’s fee is 1 coin, Guildhall Bonds are back, and the auditor’s desk is open.`, 'good');
+    lesson('Paying a past-due bill', 'Paying the balance down lifts your score. When it hits zero, the town opens the doors and drops the extra fees. The missed payment is not erased. The rest of the drop stays.');
+    toast(`<h3>The town opens up</h3><p>Credit ${S.credit}, up ${w.restored} from the bottom. Rent loses its 4-coin surcharge. The auditor’s desk answers, and Marlo will sell bonds at 1 coin a trade.</p>`, '', 7000);
+  } else {
+    msg(`You pay ${n} coins on the guild tab. ${w.owed} still owed. Credit score ${before} → ${S.credit}. The desk and the bonds stay shut until the balance is zero.`, gain ? 'good' : '');
+  }
+  markDirty('all'); refreshObjective(); save();
+  return true;
+}
+function openPaydown() {
+  const w = S.week;
+  if (!w || w.owed <= 0) return;
+  openWindow('Pay the tab down', body => {
+    const draw = () => {
+      const afford = Math.floor(coins() + S.bank), max = Math.min(w.owed, afford);
+      body.innerHTML = `
+        <p>The guild tab is <b>${w.owed}</b> coins. Your score is <b>${S.credit}</b>, after a drop of ${w.hit || 35}. Paying it down gives some of that back. The town keeps the doors shut until the balance is <b>zero</b>.</p>
+        <div class="stats">
+          <div class="stat"><span>Still owed</span><b>${w.owed}</b></div>
+          <div class="stat"><span>You can pay</span><b>${fmt(afford)}</b></div>
+          <div class="stat"><span>Credit now</span><b>${S.credit}</b></div>
+        </div>
+        ${max < 1 ? `<p>Your purse and your bank are empty. Tally ledgers for Foreman Gus, then come back. Clerk desks still pay while the tab is open.</p>` : `
+        <div class="amount">${stepper('tab-amt', max, max)}
+          <button class="pbtn primary" data-pay="1">Pay</button></div>
+        <p class="note" id="tab-preview"></p>
+        <aside class="lesson"><b>A way back</b>Every payment lifts your score a little. The last coin is the one the town cares about: fee back to 1, Guildhall Bonds on the board, and the auditor’s desk open. You do not get the whole drop back.</aside>`}`;
+      const sync = () => {
+        const pay = body.querySelector('[data-pay]'); if (!pay) return;
+        const n = clamp(readAmt('tab-amt', max) || max, 1, max);
+        const input = document.getElementById('tab-amt'); if (input) input.value = n;
+        const gain = tabGain(n), next = clamp(S.credit + gain, 300, 850);
+        pay.textContent = n >= w.owed ? `Pay ${n} and clear the tab` : `Pay ${n} coins down`;
+        const preview = document.getElementById('tab-preview');
+        if (preview) preview.innerHTML = n >= w.owed
+          ? `This clears the tab. Credit <b>+${gain}</b>, to <b>${next}</b>. The auditor’s desk and Guildhall Bonds open. Rent loses the 4-coin surcharge.`
+          : `Balance becomes <b>${w.owed - n}</b>. Credit <b>+${gain}</b>, to <b>${next}</b>. The town stays locked until you pay the rest.`;
+      };
+      body.onclick = e => {
+        const b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.step) { stepAmt(b, max, Math.max(1, Math.round(max / 5)) || 1); sync(); return; }
+        if (!b.dataset.pay) return;
+        const n = clamp(readAmt('tab-amt', max) || max, 1, max);
+        if (applyTabPayment(n) && w.owed > 0) draw();
+        else if (!w.owed) closeWindow();
+      };
+      body.oninput = sync;
+      sync();
+    };
+    draw();
+  });
 }
 function onWeekEnd() {
   const w = S.week;
@@ -813,6 +895,7 @@ function sparkline(cv, data, color) {
 }
 function openMarket() {
   if (S.week && S.week.mark) { S.week.sawPrice = true; maybeFinishWeek(); }
+  if (S.week && S.week.cleared && !S.week.mark) { S.week.sawBondsOpen = true; refreshObjective(); save(); }
   openWindow('The Exchange', body => {
     const render = () => {
       const pv = portfolioValue(), cost = Object.keys(S.hold).reduce((a, k) => a + S.hold[k].cost, 0), held = Object.keys(S.hold);
@@ -825,7 +908,7 @@ function openMarket() {
           const tabLocked = !!(S.week && S.week.mark && sym === 'BOND'), locked = lvl('investing') < a.req || tabLocked;
           return `<div class="asset"><div><h3><i class="dot" style="background:${a.color}"></i>${a.name}<span class="tick">${sym}</span></h3><div class="blurb">${a.blurb}</div>
             <div><span class="px">${fmt2(p)}</span> <span class="${m1 >= 0 ? 'good' : 'bad'}">${pct(m1)} this month</span> · <span class="${y1 >= 0 ? 'good' : 'bad'}">${pct(y1)} in 12 months</span></div>
-            <div class="note">${hd && hd.n ? `You own <b>${hd.n}</b> share${hd.n > 1 ? 's' : ''}, worth ${fmt2(hd.n * p)} (paid ${fmt2(hd.cost)})` : 'You own none.'}</div></div>
+            <div class="note">${hd && hd.n ? `You own <b>${hd.n}</b> share${hd.n > 1 ? 's' : ''}, worth ${fmt2(hd.n * p)} (paid ${fmt2(hd.cost)})` : 'You own none.'}${S.week && S.week.cleared && !S.week.mark && sym === 'BOND' ? ' <b>The guild cleared your name. These bonds are for sale again.</b>' : ''}</div></div>
             <canvas data-spark="${sym}" aria-label="${a.name} price, last 36 months"></canvas>
             <div class="trade">${locked ? `<span class="lock">${tabLocked ? 'The guild has asked Marlo not to sell bonds while your tab is open.' : `Unlocks at Investing level ${a.req}. Practise with safer assets first.`}</span>` : `
               ${stepper('q-' + sym, 1, 999)}
@@ -833,7 +916,7 @@ function openMarket() {
               <button class="pbtn" data-sell="${sym}" ${hd && hd.n ? '' : 'disabled'}></button>
               <button class="pbtn ghost" data-sellall="${sym}" ${hd && hd.n ? '' : 'disabled'}>Sell all</button>`}</div></div>`;
         }).join('')}
-        <p class="note">Each trade costs a ${tradeFee()}-coin fee.${S.week && S.week.mark ? ' Yours is 3 while the guild tab is open.' : ''} Prices change at each month-end.</p>
+        <p class="note">Each trade costs a ${tradeFee()}-coin fee.${S.week && S.week.mark ? ' Yours is 3 while the guild tab is open.' : S.week && S.week.cleared ? ' The tab is paid, so it is 1 coin again.' : ''} Prices change at each month-end.</p>
         <aside class="lesson"><b>Risk, return and diversification</b>Riskier assets can grow faster, but they also fall harder. Owning many companies through an index fund spreads that risk. Frequent trading adds up in fees, and last month’s move says little about next month’s.</aside>`;
       body.querySelectorAll('canvas[data-spark]').forEach(cv => sparkline(cv, S.prices[cv.dataset.spark].slice(-36), ASSETS[cv.dataset.spark].color));
       sync();
@@ -1071,8 +1154,13 @@ function runAction(t) {
   if (t.item) {
     if (S.week && S.week.mark && (t.type === 'auditdesk' || t.type === 'terminal')) {
       sfx('bad'); S.week.sawDoor = true;
-      msg('The Counting House has you on a cash-only watch while your guild tab is open. These desks stay shut until Basil clears it.', 'bad');
-      maybeFinishWeek(); save(); return;
+      msg('The Counting House has you on a cash-only watch while your guild tab is open. These desks stay shut until you pay the tab down.', 'bad');
+      maybeFinishWeek(); refreshObjective(); save(); return;
+    }
+    if (S.week && S.week.cleared && !S.week.sawDoorOpen && (t.type === 'auditdesk' || t.type === 'terminal')) {
+      S.week.sawDoorOpen = true;
+      msg('The cash-only watch is gone. This desk is open again. You still need the Earning level to work it.', 'good');
+      refreshObjective(); save();
     }
     if (lvl('earning') < t.req) { sfx('bad'); return msg(`You need Earning level ${t.req} to use the ${t.name.toLowerCase()}. You’re level ${lvl('earning')}.`, 'bad', 'game'); }
     if (!invFree()) return msg('Your pack is full. Hand your ledgers to Foreman Gus.', 'bad', 'game');
@@ -1885,7 +1973,7 @@ function update(dt, t) {
       $('#clock-month').textContent = `Day ${w.day}`; $('#clock-year').textContent = 'Week 1';
       $('#clock-fill').style.width = ((w.day >= WEEK_DAYS ? 1 : w.dayT / DAY_LEN) * 100).toFixed(1) + '%';
       const left = Math.max(0, WEEK_NEED - w.turned - ledgerCount());
-      const beat = w.bill === 'due' ? `Guild due: ${WEEK_BILL} now` : w.mark ? `Credit ${S.credit} · town watching` : !w.paid ? (left ? `Wage after ${left} more` : 'Wage ready at Gus') : `Due on day ${DUE_DAY}`;
+      const beat = w.bill === 'due' ? `Guild due: ${WEEK_BILL} now` : w.mark ? `Credit ${S.credit} · tab ${w.owed}` : w.cleared ? `Credit ${S.credit} · town open` : !w.paid ? (left ? `Wage after ${left} more` : 'Wage ready at Gus') : `Due on day ${DUE_DAY}`;
       $('#clock-state').textContent = S.paused ? 'Paused · press P' : winOpen ? 'Paused while reading' : beat;
     } else {
       $('#clock-month').textContent = `Month ${((S.month - 1) % 12) + 1}`; $('#clock-year').textContent = `Year ${Math.floor((S.month - 1) / 12) + 1}`;
