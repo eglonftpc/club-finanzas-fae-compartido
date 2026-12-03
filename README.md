@@ -32,6 +32,8 @@ Leave `DATABASE_URL` unset and the server uses a local Postgres-compatible datab
 
 The market desk, on the east-west path, asks the account server for one delayed public quote (Yahoo Finance, no key). It shows the last price, trailing earnings and the price-to-earnings multiple, and a 20-day average of daily closes. Buy writes that share into the same save. Skip leaves the purse alone. If the feed is down, the desk says so and the rest of the town still runs. `MARKET_SYMBOL` changes the ticker; leave it unset for AT&T.
 
+The investor desk is just east of that, on the same path. Seven choices, in order: the Berkshire textile mill (1962–1965), National Indemnity (1967), See’s Candies (1972), Coca-Cola (1988), Dexter Shoe, BNSF (2009–2010), and Apple (2016–2018). Early on, a cheap weak business is a cigar butt: take the one puff and sell, because time works against it. From See’s on, the lesson is a wonderful business at a fair price: moat, return on capital, and free cash flow, and you hold because time works for it. Dexter is the mistake of paying in stock for a business with no moat. Buy or pass writes the choice into the same save. The dollar figures are the historical deals. The town stake is a few coins, so a new clerk can play the first deal and the shift. Email login and the delayed quote are unchanged.
+
 `npm run migrate` applies `migrations/` when `DATABASE_URL` is set, and does nothing when it is not. The account server also creates the tables on startup.
 
 ## What's in the game

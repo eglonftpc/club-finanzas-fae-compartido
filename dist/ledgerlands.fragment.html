@@ -1141,9 +1141,81 @@ window.LLDATA = (() => {
     ['Liability', 'Something you owe, like a loan balance.'],
     ['Net worth', 'Assets minus liabilities.'],
     ['Volatility', 'How much and how fast a price swings up and down.'],
+    ['Cigar butt', 'A weak business priced below the one puff of value left in it. Buy, take the puff, sell.'],
+    ['Moat', 'What stops a customer from leaving: a brand, a habit, or something very hard to copy.'],
+    ['Return on capital', 'The profit a business earns on the money tied up in it.'],
+    ['Free cash flow', 'Cash left after a business keeps what it needs to stay itself.'],
+    ['Float', 'Premium an insurer holds before paying a claim. Useful when the insurance itself does not lose money.'],
   ];
 
-  return { SKILLS, ITEMS, ASSETS, BUDGET_CARDS, QUIZ, MONTH_EVENTS, FOLK_TIPS, GLOSSARY };
+  // Historical lessons. The dollar figures are the real deals. `stake` is the town price in coins.
+  const INVESTOR_DEALS = [
+    { id: 'brk', style: 'butt', short: 'Mill', name: 'Berkshire Hathaway, the textile mill', when: '1962–1965',
+      real: 'Control of a bad business. It became the vehicle.', stake: 6,
+      stats: [['One puff', 'The discount'], ['Time', 'Against you'], ['Then', 'Sell']],
+      term: 'Cigar butt',
+      def: 'A cigar butt is a weak business selling for less than the one puff of value left in it. You buy it cheap, take that puff, and sell. You do not keep it.',
+      here: 'From 1962 to 1965 the shares were cheap against the mill’s working capital, and the purchase became control of the whole textile business. The mill was a bad business, and it became the vehicle for every later deal. The early rule still stands: take the one puff and sell. Time works against a weak mill.',
+      next: 'Buy the mill for 6 coins, or pass.',
+      bought: 'You buy the mill for 6 coins. The discount is the one puff. Time works against the business.',
+      passed: 'You pass on the mill. A cigar butt is one puff, then a sale.' },
+    { id: 'nico', style: 'bridge', short: 'Float', name: 'National Indemnity', when: '1967',
+      real: 'About $8.6 million for two insurers.', stake: 8,
+      stats: [['Float', 'Premiums you hold'], ['Cost of float', 'Underwriting losses'], ['Time', 'Turns, if underwriting holds']],
+      term: 'Insurance float',
+      def: 'Float is the premium an insurer holds before it pays a claim. You can invest that money while you wait. It is not free if the insurance itself loses money.',
+      here: 'National Indemnity, 1967, about $8.6 million. The mill had no lasting cash to send you. An insurer that breaks even on underwriting hands you a float. This is the bridge out of cigar butts.',
+      next: 'Buy the insurer for 8 coins, or pass.',
+      bought: 'You buy the insurer for 8 coins. Float is useful when underwriting does not lose money.',
+      passed: 'You pass on the insurer. Float is other people’s money, and it has a cost if underwriting loses.' },
+    { id: 'sees', style: 'quality', shift: true, short: 'See’s', name: 'See’s Candies', when: '1972',
+      real: 'About $25 million. Brand and pricing power.', stake: 10,
+      stats: [['Moat', 'The brand'], ['Return on capital', 'High'], ['Free cash flow', 'Cash you can take'], ['Time', 'For you']],
+      term: 'Wonderful business',
+      def: 'A moat is what stops a customer from leaving. Return on capital is the profit a business earns on the money tied up in it. Free cash flow is the cash left after the business keeps what it needs to stay itself. A wonderful business has all three. You can pay a fair price and hold.',
+      here: 'See’s Candies, 1972, about $25 million. The box was the moat: people wanted that candy, so the price could rise a little each year. The shops did not swallow a new fortune every year, so the return on capital stayed high, and cash could leave without starving the brand. Time works for this one. You hold. This is the shift away from the mill.',
+      next: 'Buy See’s for 10 coins and hold, or pass.',
+      bought: 'You buy See’s for 10 coins and hold. A fair price for a wonderful business. Time works for it.',
+      passed: 'You pass on See’s. The shift still stands: a wonderful business at a fair price is a hold, not a puff.' },
+    { id: 'ko', style: 'quality', short: 'Coke', name: 'Coca-Cola', when: '1988',
+      real: 'About $1.3 billion. A wide moat.', stake: 10,
+      stats: [['Moat', 'Wide'], ['Return on capital', 'High'], ['Free cash flow', 'Years of it'], ['Time', 'For you']],
+      term: 'Wide moat',
+      def: 'A wide moat is a reason to stay that reaches a huge number of people, not just one town. Return on capital is still the profit on the money tied up. Free cash flow is still the cash you can take out without starving the business.',
+      here: 'Coca-Cola, 1988, about $1.3 billion. People ask for it by name, and the system that puts a bottle nearby is hard to copy. The brand earns a high return on the capital tied up in it, and free cash flow keeps arriving for years. You hold. Time works for it.',
+      next: 'Buy Coca-Cola for 10 coins and hold, or pass.',
+      bought: 'You buy Coca-Cola for 10 coins and hold. The moat is wide. Time works for it.',
+      passed: 'You pass on Coca-Cola. A wide moat at a fair price is still a hold.' },
+    { id: 'dexter', style: 'mistake', short: 'Dexter', name: 'Dexter Shoe', when: '1993',
+      real: 'Paid in Berkshire stock, about $433 million of it. No moat.', stake: 6,
+      stats: [['Price', 'Berkshire stock'], ['Moat', 'None'], ['Time', 'Against the shoes']],
+      term: 'Paying in stock',
+      def: 'Paying with shares of a wonderful business is not a clever use of paper. You hand over a claim on the moat, the return on capital, and the free cash flow you already own.',
+      here: 'Dexter Shoe was bought with Berkshire stock, about $433 million of it, for a shoe business with no moat. Other makers could copy the shoes. The stock was a claim on the better businesses. Time worked against the shoes and for the shares that were given away.',
+      next: 'Buy Dexter for 6 coins, which is the mistake, or pass.',
+      bought: 'You buy Dexter for 6 coins. That is the mistake: a claim on a wonderful business, paid for no moat.',
+      passed: 'You pass on Dexter. You keep the claim on the wonderful business.' },
+    { id: 'bnsf', style: 'quality', short: 'Railroad', name: 'BNSF', when: '2009–2010',
+      real: 'About $44 billion. Real-economy infrastructure.', stake: 8,
+      stats: [['Moat', 'The track'], ['Return on capital', 'After upkeep'], ['Free cash flow', 'After the track'], ['Time', 'For the road']],
+      term: 'Infrastructure',
+      def: 'Infrastructure is a real track, road, or wire that other people have to use. The moat is how hard it is to build a second one. Return on capital comes after the upkeep. Free cash flow is what remains once the track is fit to run.',
+      here: 'BNSF, 2009 to 2010, about $44 billion for a railroad across the real economy. The moat is the track and the right of way. A rival line would cost a fortune. Track wears out, so the return on capital is lower than a candy brand, and free cash flow is what remains after that upkeep. The country keeps shipping. You hold. Time works for the road, the way it worked against the mill.',
+      next: 'Buy the railroad for 8 coins and hold, or pass.',
+      bought: 'You buy the railroad for 8 coins and hold. The moat is the track.',
+      passed: 'You pass on the railroad. The track is still a moat, and the upkeep is still the cost of it.' },
+    { id: 'aapl', style: 'quality', short: 'Apple', name: 'Apple', when: '2016–2018',
+      real: 'About $36 billion for roughly 5%. A consumer ecosystem.', stake: 8,
+      stats: [['Moat', 'The ecosystem'], ['Return on capital', 'High'], ['Free cash flow', 'After the next product'], ['Time', 'For you']],
+      term: 'Ecosystem',
+      def: 'An ecosystem is a set of products people stay with because their photos, apps, and habits already live there. Leaving is a chore, and that chore is the moat. Return on capital is the profit on the money tied up. Free cash flow is the cash left after the next product is built.',
+      here: 'Apple, 2016 to 2018, about $36 billion for roughly 5% of the company. This is not a cheap puff of a weak business. The moat is the ecosystem. Return on capital is high, and free cash flow is what remains after the next product. You hold. Time works for it.',
+      next: 'Buy the stake for 8 coins and hold, or pass.',
+      bought: 'You buy the Apple stake for 8 coins and hold. The moat is the habit of staying.',
+      passed: 'You pass on Apple. An ecosystem can still be a wonderful business at a fair price.' },
+  ];
+
+  return { SKILLS, ITEMS, ASSETS, BUDGET_CARDS, QUIZ, MONTH_EVENTS, FOLK_TIPS, GLOSSARY, INVESTOR_DEALS };
 })();
 </script>
 <script>
@@ -1155,7 +1227,7 @@ window.LLDATA = (() => {
  */
 (() => {
 'use strict';
-const { SKILLS, ITEMS, ASSETS, BUDGET_CARDS, QUIZ, MONTH_EVENTS, FOLK_TIPS, GLOSSARY } = window.LLDATA;
+const { SKILLS, ITEMS, ASSETS, BUDGET_CARDS, QUIZ, MONTH_EVENTS, FOLK_TIPS, GLOSSARY, INVESTOR_DEALS } = window.LLDATA;
 
 /* ======================= helpers ======================= */
 const TS = 32, COLS = 56, ROWS = 40, MAX_LVL = 50, SAVE_KEY = 'ledgerlands-save-v2', OLD_KEY = 'ledgerlands-save-v1';
@@ -1258,6 +1330,7 @@ const OBJECTS = [
   { type: 'chest', x: 18, y: 13, name: 'Bank chest', verb: 'Use', act: () => openBank(), ex: 'An iron-bound deposit chest. Coins inside earn interest.' },
   { type: 'ticker', x: 36, y: 31, name: 'Ticker board', verb: 'Read', act: () => openMarket(), ex: 'Chalk prices, updated every month-end by a very tired runner.' },
   { type: 'marketdesk', x: 28, y: 21, name: 'Market desk', verb: 'Read', act: () => openQuoteDesk(), ex: 'One delayed price from outside town, the earnings behind it, and a moving average.' },
+  { type: 'investordesk', x: 32, y: 21, name: 'Investor desk', verb: 'Read', act: () => openInvestorDesk(), ex: 'Seven deals, in order. Early on, a cheap weak business is one puff. Later, a wonderful business at a fair price is a hold.' },
   { type: 'board', x: 18, y: 31, name: 'Budget board', verb: 'Study', act: () => openBudget(), ex: 'Expense notes pinned under three headings: Needs, Wants, Saves.' },
   { type: 'lectern', x: 46, y: 18, name: 'Lectern', verb: 'Study', act: () => openQuiz(), ex: 'An open copy of “Coin & Consequence”. Someone has underlined the word compound.' },
   { type: 'fountain', x: 25, y: 17, w: 2, h: 2, name: 'Wishing fountain', verb: 'Toss-coin', act: () => tossCoin(), ex: 'The bottom glitters with coins. None of them are earning interest.' },
@@ -1329,7 +1402,7 @@ function defaultState() {
   const s = { v: 2, started: false, profile: { name: 'Traveler', shirt: SHIRTS[0], hair: HAIRS[0], skin: SKINS[1] }, settings: defaultSettings(),
     inv: Array(24).fill(null), bank: 0, vault: false, maxBank: 0, xp: {}, quests: {}, qp: {}, flags: {}, hold: {}, prices: {}, loan: null,
     credit: 650, month: 1, monthT: 0, priceIndex: 1, netHist: [], realHist: [], interestEarned: 0, pos: { x: 25, y: 23 }, asked: [],
-    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false, week: freshWeek(), wire: null };
+    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false, week: freshWeek(), wire: null, investor: { book: [] } };
   SKILLS.forEach(k => s.xp[k.id] = 0);
   QUESTS.forEach(q => s.quests[q.id] = 0);
   s.inv[0] = { id: 'coins', n: 50 };
@@ -1494,8 +1567,10 @@ function payBill(n) {
 const price = sym => S.prices[sym][S.prices[sym].length - 1];
 const portfolioValue = () => Object.keys(S.hold).reduce((a, k) => a + S.hold[k].n * price(k), 0);
 const wireValue = () => (S.wire && S.wire.shares) ? S.wire.shares * (S.wire.mark || S.wire.price || 0) : 0;
+const investorBook = () => (S.investor && Array.isArray(S.investor.book)) ? S.investor.book : [];
+const investorValue = () => investorBook().reduce((a, d) => a + (d.choice === 'buy' ? (d.cost || 0) : 0), 0);
 const guildDebt = () => (S.week && S.week.owed) || 0;
-const netWorth = () => coins() + S.bank + portfolioValue() + wireValue() - (S.loan ? S.loan.bal : 0) - guildDebt();
+const netWorth = () => coins() + S.bank + portfolioValue() + wireValue() + investorValue() - (S.loan ? S.loan.bal : 0) - guildDebt();
 const lvl = id => levelOf(S.xp[id]);
 const rent = () => Math.max(1, Math.round(20 * S.priceIndex) - (lvl('budgeting') >= 10 ? 2 : 0)) + ((S.week && S.week.mark) ? 4 : 0);
 function loanTerms() {
@@ -2165,6 +2240,68 @@ function sparkline(cv, data, color) {
   c.lineTo(X(data.length - 1), h); c.lineTo(X(0), h); c.closePath(); c.globalAlpha = .16; c.fillStyle = color; c.fill(); c.globalAlpha = 1;
   c.beginPath(); data.forEach((v, i) => i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v))); c.strokeStyle = color; c.lineWidth = 1.8; c.lineJoin = 'round'; c.stroke();
   circ(c, X(data.length - 1), Y(data[data.length - 1]), 3, color);
+}
+const INVESTOR_KICKER = { butt: 'Early style · cigar butt', bridge: 'The bridge · float', quality: 'Later style · hold', mistake: 'The mistake' };
+function openInvestorDesk() {
+  if (!S.investor || !Array.isArray(S.investor.book)) S.investor = { book: [] };
+  openWindow('Investor desk', body => {
+    const paint = () => {
+      const book = S.investor.book;
+      const deal = INVESTOR_DEALS[book.length];
+      const bookLine = book.length
+        ? `<p class="note">Your book: ${book.map(d => `${esc(d.short)} · ${d.choice === 'buy' ? 'bought ' + fmt(d.cost) : 'passed'}`).join(' · ')}</p>`
+        : '';
+      if (!deal) {
+        body.innerHTML = `
+          ${bookLine}
+          <p>The book is closed. Seven choices, kept in this save.</p>
+          ${explain(
+            'Two styles',
+            'Early on, a cigar butt is a weak business you buy cheap, take the one puff, and sell. Time works against it. Later, a wonderful business at a fair price is a hold. A moat, a high return on capital, and free cash flow let time work for you.',
+            'Dexter sits between them: paying for a business with no moat by handing over stock of a wonderful one.',
+            'The choices stay in your save. The market desk, just west of here, is a separate delayed price.'
+          )}
+          <div class="choice stack"><button class="pbtn" data-close="1">Close the book</button></div>`;
+        body.scrollTop = 0;
+        return;
+      }
+      const kicker = deal.shift ? 'Later style · the quality shift' : INVESTOR_KICKER[deal.style];
+      body.innerHTML = `
+        ${bookLine}
+        <p class="note">${esc(kicker)} · ${book.length + 1} of ${INVESTOR_DEALS.length}</p>
+        <p><b>${esc(deal.name)}</b> · ${esc(deal.when)}. ${esc(deal.real)} The town stake is <b>${fmt(deal.stake)} coins</b>. Your purse holds ${fmt(coins())}.</p>
+        <div class="stats">${deal.stats.map(([k, v]) => `<div class="stat"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
+        <div class="choice stack">
+          <button class="pbtn primary" data-buy="1" ${coins() < deal.stake ? 'disabled' : ''}>${deal.style === 'mistake' ? 'Buy it anyway' : 'Buy'} · ${fmt(deal.stake)} coins<small>${esc(deal.next)}</small></button>
+          <button class="pbtn" data-pass="1">Pass</button>
+        </div>
+        ${explain(esc(deal.term), esc(deal.def), esc(deal.here), esc(deal.next))}`;
+      body.scrollTop = 0;
+    };
+    body.onclick = e => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      if (b.dataset.close !== undefined) { closeWindow(); return; }
+      const deal = INVESTOR_DEALS[S.investor.book.length];
+      if (!deal) return;
+      if (b.dataset.buy !== undefined) {
+        if (coins() < deal.stake) return msg(`You need ${deal.stake} coins. Your purse has ${coins()}.`, 'bad');
+        invRemove('coins', deal.stake);
+        S.investor.book.push({ id: deal.id, short: deal.short, choice: 'buy', cost: deal.stake, style: deal.style });
+        sfx('coin');
+        msg(deal.bought, '', 'money');
+        if (deal.style === 'butt' && !S.flags.investorButt) { S.flags.investorButt = true; addXP('investing', 20); lesson('Cigar butt', 'A weak business bought cheap is one puff. Take it and sell. Time works against the business.'); }
+        if (deal.style === 'quality' && deal.shift && !S.flags.investorShift) { S.flags.investorShift = true; addXP('investing', 30); lesson('Wonderful business', 'A moat, a high return on capital, and free cash flow. Pay a fair price and hold. Time works for it.'); }
+        if (deal.style === 'mistake' && !S.flags.investorMistake) { S.flags.investorMistake = true; lesson('Paying in stock', 'Stock of a wonderful business is a claim on its moat and its cash. Do not trade that claim for a business with no moat.'); }
+      } else if (b.dataset.pass !== undefined) {
+        S.investor.book.push({ id: deal.id, short: deal.short, choice: 'pass', cost: 0, style: deal.style });
+        msg(deal.passed, '', 'game');
+        if (deal.style === 'mistake' && !S.flags.investorMistake) { S.flags.investorMistake = true; lesson('Paying in stock', 'You kept the claim. Stock of a wonderful business is worth more than a business with no moat.'); }
+      } else return;
+      markDirty('all'); paint(); persistSave(true);
+    };
+    paint();
+    return paint;
+  });
 }
 function quoteWhen(iso) {
   const d = new Date(iso);
@@ -2847,6 +2984,11 @@ function drawObject(c, o, t) {
   const shadow = (w = 13) => { c.fillStyle = 'rgba(0,0,0,.28)'; ell(c, cx, Y + TS - 4, w, 4); c.fill(); };
   c.lineJoin = 'round';
   switch (o.type) {
+    case 'investordesk': {
+      shadow(14); c.fillStyle = '#4a311c'; c.fillRect(X + 5, Y + 16, 3, 13); c.fillRect(X + 24, Y + 16, 3, 13);
+      c.fillStyle = '#8a6230'; rr(c, X + 2, Y + 8, 28, 10, 2); c.fill(); c.strokeStyle = '#5b4419'; c.lineWidth = 1.2; c.stroke();
+      c.fillStyle = '#f2ead6'; c.fillRect(X + 8, Y + 1, 8, 11); c.fillStyle = '#e4c27a'; c.fillRect(X + 16, Y + 1, 8, 11);
+      c.strokeStyle = '#5b4419'; c.strokeRect(X + 8, Y + 1, 16, 11); c.beginPath(); c.moveTo(X + 16, Y + 1); c.lineTo(X + 16, Y + 12); c.stroke(); break; }
     case 'marketdesk': {
       shadow(14); c.fillStyle = '#4a311c'; c.fillRect(X + 5, Y + 16, 3, 13); c.fillRect(X + 24, Y + 16, 3, 13);
       c.fillStyle = '#c4a15a'; rr(c, X + 2, Y + 8, 28, 10, 2); c.fill(); c.strokeStyle = '#5b4419'; c.lineWidth = 1.2; c.stroke();
@@ -3110,6 +3252,7 @@ function renderPanel(force) {
     body.innerHTML = `<h3 class="sec-h">Balance sheet</h3><table class="ledger"><tbody>
       <tr><td>Purse</td><td>${fmt(coins())}</td></tr><tr><td>Savings (${S.vault ? '5%' : '2%'} APY)</td><td>${fmt2(S.bank)}</td></tr><tr><td>Investments</td><td>${fmt2(pv)}</td></tr>
       ${S.wire && S.wire.shares ? `<tr><td>${esc(S.wire.name || S.wire.symbol)} (${esc(S.wire.symbol)})</td><td>${S.wire.shares} share${S.wire.shares > 1 ? 's' : ''} · ${fmt2(wireValue())}</td></tr>` : ''}
+      ${investorBook().filter(d => d.choice === 'buy').map(d => `<tr><td>${esc(d.short)} (lesson)</td><td>${fmt(d.cost)}</td></tr>`).join('')}
       <tr><td>Debt</td><td class="${debt ? 'neg' : ''}">${debt ? '−' + fmt2(debt) : '0'}</td></tr><tr class="sum"><td>Net worth</td><td>${fmt2(nw)}</td></tr>
       <tr><td>In month-1 prices</td><td>${fmt2(nw / S.priceIndex)}</td></tr></tbody></table>
       <canvas id="nwchart" aria-label="Net worth history"></canvas><div class="legend"><span><i style="background:#d9b052"></i>Net worth</span><span><i style="background:#5ec2b1"></i>In month-1 prices</span></div>
