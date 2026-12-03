@@ -780,6 +780,19 @@ kbd {
 .tagline { margin: 12px auto 22px; max-width: 34ch; font-size: 1.08em; line-height: 1.45; color: var(--ink-soft); text-wrap: balance; }
 .title-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .title-card .small { margin: 14px 0 0; font-size: .84em; color: var(--ink-soft); }
+.account-form { display: flex; flex-direction: column; gap: 8px; text-align: left; max-width: 360px; margin: 0 auto 4px; }
+.account-form label { font-weight: 750; font-size: .75em; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
+.account-form input {
+  padding: 9px 12px; border-radius: 10px;
+  border: 1px solid var(--parch-3); background: #fffaf0;
+  font: inherit; font-size: 1.02em; color: var(--ink);
+}
+.account-form .title-btns { margin-top: 8px; }
+.account-error { margin: 2px 0 0; color: #8a2e24; font-weight: 650; text-align: center; }
+.textlink {
+  background: none; border: 0; padding: 0; color: #6b4a16;
+  font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer;
+}
 .creator { width: min(680px, 100%); text-align: left; }
 .creator h2 { margin: 0 0 14px; font-family: var(--f-display); font-weight: 560; font-size: 2em; color: #5a3814; text-align: center; }
 .creator-grid { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 18px; margin-bottom: 18px; align-items: start; }
@@ -941,6 +954,23 @@ kbd {
   </div>
 
   <div id="title" hidden>
+    <div class="title-card" id="title-account" hidden>
+      <div class="crest" aria-hidden="true"><span>L</span></div>
+      <div class="logo">Ledgerlands</div>
+      <p class="tagline">Sign in with email. This town keeps one save for you.</p>
+      <form id="account-form" class="account-form">
+        <label for="a-email">Email</label>
+        <input id="a-email" type="email" autocomplete="username" required maxlength="254" spellcheck="false">
+        <label for="a-password">Password</label>
+        <input id="a-password" type="password" autocomplete="current-password" required minlength="8" maxlength="72">
+        <p id="a-error" class="account-error" hidden></p>
+        <div class="title-btns">
+          <button type="submit" id="a-signin" class="pbtn big primary">Sign in</button>
+          <button type="button" id="a-create" class="pbtn big">Create account</button>
+        </div>
+      </form>
+      <p class="small"><button type="button" id="a-local" class="textlink">Play on this browser only</button></p>
+    </div>
     <div class="title-card" id="title-main">
       <div class="crest" aria-hidden="true"><span>L</span></div>
       <div class="logo">Ledgerlands</div>
@@ -950,6 +980,7 @@ kbd {
         <button id="t-new" class="pbtn big">New game</button>
       </div>
       <p class="small" id="t-saveinfo"></p>
+      <p class="small"><button type="button" id="t-signout" class="textlink" hidden>Sign out</button></p>
     </div>
     <div class="title-card creator" id="title-create" hidden>
       <h2>Create your townsperson</h2>
@@ -1329,7 +1360,98 @@ function load() {
   } catch (e) { /* storage unavailable or corrupt */ }
   return null;
 }
-function save() { if (!S || !S.started) return; try { S.pos = { x: player.x, y: player.y }; localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* storage unavailable */ } }
+const account = { mode: 'local', email: null, cloudSave: null, timer: 0 };
+function persistSave(immediate) {
+  if (!S || !S.started) return;
+  try { S.pos = { x: player.x, y: player.y }; } catch (e) { /* player not placed yet */ }
+  if (account.mode === 'cloud' && account.email) {
+    const body = JSON.stringify(S);
+    const send = () => fetch('/api/account/save', {
+      method: 'PUT', credentials: 'same-origin', keepalive: true,
+      headers: { 'content-type': 'application/json' }, body,
+    }).catch(() => {});
+    clearTimeout(account.timer);
+    if (!immediate) { account.timer = setTimeout(send, 300); return; }
+    return send();
+  }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* storage unavailable */ }
+}
+function save() { persistSave(false); }
+async function detectAccount() {
+  try {
+    const res = await fetch('/api/account/session', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+    if (res.status !== 200 && res.status !== 401) return;
+    account.mode = 'cloud';
+    if (res.status !== 200) return;
+    const body = await res.json();
+    account.email = body.email || null;
+    if (!account.email) return;
+    account.cloudSave = await pullCloudSave();
+  } catch (e) { /* no account server: this browser keeps the save */ }
+}
+async function pullCloudSave() {
+  const res = await fetch('/api/account/save', { credentials: 'same-origin', headers: { accept: 'application/json' } });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.save && data.save.v === 2 ? data.save : null;
+}
+function adoptSave(raw) {
+  S = raw ? mergeDefaults(raw) : defaultState();
+  account.cloudSave = raw;
+  zoom = (S.settings && S.settings.zoom) || 1.15;
+  placePlayer();
+}
+function accountError(text) {
+  const el = $('#a-error');
+  if (!el) return;
+  el.hidden = !text;
+  el.textContent = text || '';
+}
+async function finishSignIn(email) {
+  account.mode = 'cloud';
+  account.email = email;
+  adoptSave(await pullCloudSave());
+  chatEl.innerHTML = ''; lastOrb = {};
+  showTitle();
+}
+function playLocally() {
+  account.mode = 'local';
+  account.email = null;
+  S = load() || defaultState();
+  zoom = S.settings.zoom || 1.15;
+  placePlayer();
+  showTitle();
+}
+async function signOut() {
+  await fetch('/api/account/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+  account.email = null;
+  account.cloudSave = null;
+  S = defaultState();
+  placePlayer();
+  showTitle();
+}
+async function submitAccount(kind) {
+  const email = $('#a-email').value.trim();
+  const password = $('#a-password').value;
+  accountError('');
+  if (!email || password.length < 8) { accountError('Use an email and a password of at least 8 characters.'); return; }
+  const sign = $('#a-signin'), create = $('#a-create');
+  sign.disabled = create.disabled = true;
+  try {
+    const res = await fetch(kind === 'signup' ? '/api/account/signup' : '/api/account/login', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { accountError(body.error || 'Could not sign in.'); return; }
+    await finishSignIn(body.email);
+  } catch (e) {
+    accountError('The account server did not answer. You can still play on this browser.');
+  } finally {
+    sign.disabled = create.disabled = false;
+  }
+}
 const motionOK = () => !(S && S.settings.reduceMotion) && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ======================= inventory & money ======================= */
@@ -2923,7 +3045,7 @@ function renderPanel(force) {
       <h3 class="sec-h">Controls</h3>
       <div class="keys"><kbd>Click</kbd><span>Walk, talk or use</span><kbd>Right-click</kbd><span>All options (press and hold on touch)</span><kbd>WASD</kbd><span>Walk (arrow keys too)</span><kbd>1–4</kbd><span>Pick a reply or answer</span><kbd>P</kbd><span>Pause the clock</span><kbd>M</kbd><span>Town map</span><kbd>K I Q L J</kbd><span>Skills, pack, quests, ledger, journal</span><kbd>Wheel</kbd><span>Zoom</span><kbd>Esc</kbd><span>Close</span></div>
       <h3 class="sec-h">About</h3>
-      <p>Ledgerlands is a teaching game. Rates and prices are simplified and fictional, and nothing here is financial advice. Progress saves in this browser.</p>
+      <p>Ledgerlands is a teaching game. Rates and prices are simplified and fictional, and nothing here is financial advice. ${account.mode === 'cloud' && account.email ? `Signed in as ${esc(account.email)}. One save is kept for that email.` : 'Progress saves in this browser.'}</p>
       <button id="s-title" class="pbtn">Back to title screen</button>
       <button id="s-reset" class="pbtn">${confirmReset ? 'Click again to erase all progress' : 'Start over'}</button></div>`;
   }
@@ -3042,12 +3164,25 @@ function togglePause() { S.paused = !S.paused; msg(S.paused ? 'The town clock is
 let draft = null;
 function showTitle() {
   mode = 'title'; closeWindow(); closeDialog(); closeCtx(); tipEl.hidden = true;
-  $('#title').hidden = false; $('#title-main').hidden = false; $('#title-create').hidden = true;
-  const has = S && S.started;
+  $('#title').hidden = false; $('#title-create').hidden = true;
+  const signed = account.mode === 'cloud' && !!account.email;
+  $('#title-account').hidden = signed || account.mode !== 'cloud';
+  $('#title-main').hidden = account.mode === 'cloud' && !signed;
+  $('#t-signout').hidden = !signed;
+  const has = !!(S && S.started);
   $('#t-continue').hidden = !has;
-  $('#t-saveinfo').textContent = has ? `Saved game: ${S.profile.name} · month ${S.month} · net worth ${fmt(netWorth())} coins` : 'Progress saves automatically in this browser.';
+  if (signed) {
+    $('#t-saveinfo').textContent = has
+      ? `Signed in as ${account.email}. Saved game: ${S.profile.name} · month ${S.month} · net worth ${fmt(netWorth())} coins. One save is kept for this email.`
+      : `Signed in as ${account.email}. A new game is the one save kept for this email.`;
+  } else {
+    $('#t-saveinfo').textContent = has
+      ? `Saved on this browser: ${S.profile.name} · month ${S.month} · net worth ${fmt(netWorth())} coins.`
+      : 'Progress saves on this browser.';
+  }
   refreshObjective();
-  (has ? $('#t-continue') : $('#t-new')).focus({ preventScroll: true });
+  const focus = !signed && account.mode === 'cloud' ? $('#a-email') : (has ? $('#t-continue') : $('#t-new'));
+  if (focus) focus.focus({ preventScroll: true });
 }
 function hideTitle() { $('#title').hidden = true; mode = 'play'; applySettings(); refreshObjective(); markDirty('all'); renderPanel(true); view.focus({ preventScroll: true }); }
 $('#t-continue').onclick = () => { sfx('open'); hideTitle(); msg(`Welcome back, ${name()}. It is month ${S.month}.`); };
@@ -3068,9 +3203,13 @@ $('#c-begin').onclick = () => {
   const keep = S ? S.settings : defaultSettings();
   S = defaultState(); S.started = true; S.profile = { name: nm, shirt: draft.shirt, hair: draft.hair, skin: draft.skin }; S.settings = Object.assign(defaultSettings(), keep, { monthLen: pace });
   placePlayer(); chatEl.innerHTML = ''; lastOrb = {}; skillSel = slotSel = qSel = null;
-  hideTitle(); sfx('quest'); welcome(); save();
+  hideTitle(); sfx('quest'); welcome(); persistSave(true);
 };
 $('#c-name').addEventListener('keydown', e => { if (e.key === 'Enter') $('#c-begin').click(); });
+$('#account-form').onsubmit = e => { e.preventDefault(); submitAccount('login'); };
+$('#a-create').onclick = () => submitAccount('signup');
+$('#a-local').onclick = () => playLocally();
+$('#t-signout').onclick = () => signOut();
 function drawPreview(t) {
   const cv = $('#c-preview'), c = cv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0);
   const sky = c.createLinearGradient(0, 0, 0, 240); sky.addColorStop(0, '#7eb6d8'); sky.addColorStop(.42, '#d5eaf4'); sky.addColorStop(.58, '#8fb56a'); sky.addColorStop(1, '#3d6a34');
@@ -3138,7 +3277,12 @@ function placePlayer() {
   player.px = (player.x + .5) * TS; player.py = (player.y + .8) * TS; player.path = []; player.action = null; player.pending = null;
 }
 function resetGame() {
-  try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(OLD_KEY); } catch (e) { /* ignore */ }
+  if (account.mode === 'cloud' && account.email) {
+    fetch('/api/account/save', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {});
+    account.cloudSave = null;
+  } else {
+    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(OLD_KEY); } catch (e) { /* ignore */ }
+  }
   const keep = S.settings; S = defaultState(); S.settings = keep; confirmReset = false; chatEl.innerHTML = ''; placePlayer(); lastOrb = {}; showTitle();
 }
 function welcome() {
@@ -3146,17 +3290,23 @@ function welcome() {
   msg('Your <b>Next step</b> is always in the top-left card. Click it to walk there.');
 }
 function start(data) {
-  S = (data && data.S) || load() || defaultState();
+  if (data && data.S) S = data.S;
+  else if (account.mode === 'cloud') S = account.cloudSave ? mergeDefaults(account.cloudSave) : defaultState();
+  else S = load() || defaultState();
   zoom = S.settings.zoom || 1.15;
   placePlayer(); buildGround(); BUILDINGS.forEach(renderBuilding); buildMini(); resize(); applySettings();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => BUILDINGS.forEach(renderBuilding));
   if (data && data.mode === 'play' && S.started) hideTitle(); else showTitle();
   renderPanel(true);
-  window.addEventListener('beforeunload', save);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+  window.addEventListener('beforeunload', () => persistSave(true));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) persistSave(true); });
   requestAnimationFrame(t => { last = t; frame(t); });
 }
+async function boot(data) {
+  if (!(data && data.S)) await detectAccount();
+  start(data);
+}
 window.claude?.hot?.snapshot?.(() => ({ S, mode }));
-if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
+if (window.claude?.hot?.ready) window.claude.hot.ready(start); else boot(window.claude?.hot?.data ?? {});
 })();
 </script>
