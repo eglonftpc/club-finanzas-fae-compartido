@@ -26,8 +26,11 @@ The account server reads these environment variables. None of them belong in the
 | `DATABASE_URL` | Postgres connection string from Neon or Supabase. One row in `saves` per signed-in email. |
 | `DATABASE_URL_UNPOOLED` | Direct connection for `npm run migrate` when `DATABASE_URL` goes through a pooler. |
 | `PORT` | Account server port. Defaults to `5173`. |
+| `MARKET_SYMBOL` | Ticker for the one market desk. Defaults to `T` (AT&T). No API key. |
 
 Leave `DATABASE_URL` unset and the server uses a local Postgres-compatible database in the process, so login, New game, and Continue still work on this machine. See `.env.example`. Do not commit a `.env` file.
+
+The market desk, on the east-west path, asks the account server for one delayed public quote (Yahoo Finance, no key). It shows the last price, trailing earnings and the price-to-earnings multiple, and a 20-day average of daily closes. Buy writes that share into the same save. Skip leaves the purse alone. If the feed is down, the desk says so and the rest of the town still runs. `MARKET_SYMBOL` changes the ticker; leave it unset for AT&T.
 
 `npm run migrate` applies `migrations/` when `DATABASE_URL` is set, and does nothing when it is not. The account server also creates the tables on startup.
 
@@ -70,7 +73,8 @@ styles.css          all styling (ink, gilt and ledger parchment)
 src/data.js         content: skills, items, assets, budget cards, quiz, glossary
 src/game.js         engine, world, rules, UI
 scripts/bundle.mjs  makes a single-file build in dist/
-scripts/account-server.mjs  email login and the one save per player
+scripts/account-server.mjs  email login, the one save per player, and the delayed quote
+scripts/market.mjs  one delayed public quote, cached, no API key
 scripts/db.mjs      Postgres when DATABASE_URL is set, local database otherwise
 migrations/         tables for players, sessions, and saves
 ```

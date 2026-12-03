@@ -7,6 +7,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { closeDatabase, ensureSchema, sql, usingHostedDatabase } from './db.mjs';
+import { marketQuote } from './market.mjs';
 
 const scryptAsync = promisify(scrypt);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -108,6 +109,14 @@ async function openSession(res, playerId, secure) {
 async function handleApi(req, res, url) {
   const secure = req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
   try {
+    if (req.method === 'GET' && url.pathname === '/api/market/quote') {
+      try {
+        return send(res, 200, await marketQuote());
+      } catch (error) {
+        console.error('market quote failed');
+        return send(res, error.status || 502, { error: 'The delayed quote is not available right now.' });
+      }
+    }
     if (req.method === 'GET' && url.pathname === '/api/account/session') {
       const player = await playerFor(req);
       if (!player) return send(res, 401, { error: 'Sign in first.' });
