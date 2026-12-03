@@ -274,6 +274,9 @@ function msg(html, cls = '', cat) {
   chatEl.scrollTop = chatEl.scrollHeight;
   if (chatFilter !== 'all' && chatFilter !== cat) $('.chat-tabs [data-f="all"]').classList.add('unread');
 }
+function explain(term, def, here, next) {
+  return `<aside class="lesson"><b>${term}</b><p>${def}</p><p><span class="k">In this town.</span> ${here}</p><p><span class="k">Next.</span> ${next}</p></aside>`;
+}
 function lesson(title, text) {
   msg(`<b>Lesson · ${esc(title)}:</b> ${text}`, 'lesson');
   const plain = text.replace(/<[^>]+>/g, '');
@@ -461,7 +464,7 @@ function talkGus(n) {
   if (ledgers) opts.push({ t: `Hand in ${ledgers} ledger${ledgers > 1 ? 's' : ''}.`, f: () => handIn(n) });
   if (S.week && S.week.on && !S.week.paid && S.week.turned >= WEEK_NEED) opts.push({ t: 'Collect my weekly wage.', f: () => openPayday() });
   if (!qs('first_pay')) opts.push(questOffer(n, 'first_pay', 'Need work? Sit at one of the clerk’s desks out front and tally receipts into ledgers. Bring me 5 and I’ll pay you, plus a bonus.', 'Good. The desks are right behind you. Click one and you’ll keep working until you stop or your pack fills up.'));
-  opts.push({ t: 'How does pay work here?', f: () => say(n, 'I pay a gross wage for each ledger. The guild takes 10% as tax, and you keep the rest: your net pay. Better desks pay more, but you need more Earning skill to use them.', [{ t: 'Thanks.', f: () => talkGus(n) }]) });
+  opts.push({ t: 'How does pay work here?', f: () => say(n, 'Gross pay is the wage before tax. Net pay is what you keep. I take 10% for the guild and round down, and that net goes in your purse. A better desk pays a higher gross once your Earning level allows it. Next: tally at a clerk’s desk, then hand me the ledgers.', [{ t: 'Thanks.', f: () => talkGus(n) }]) });
   opts.push(bye);
   say(n, qs('first_pay') === 1 ? `Back already? ${statusLine('first_pay')}` : 'Counting House. Ledgers in, coins out. What do you need?', opts);
 }
@@ -474,8 +477,11 @@ function handIn(n) {
   let weekReady = false;
   if (S.week && S.week.on && !S.week.paid) { S.week.turned += count; weekReady = S.week.turned >= WEEK_NEED; }
   msg(`You hand in ${count} ledger${count > 1 ? 's' : ''}. Gross pay ${gross}, guild tax ${tax}, net pay <b>${net}</b> coins.`, 'good');
-  if (!S.flags.taxLesson) { S.flags.taxLesson = true; lesson('Gross vs net pay', 'Gross pay is what you earn. Net pay is what you keep after taxes. Budget with your net pay.'); }
-  say(n, `Here you go: ${gross} coins gross, minus ${tax} guild tax. That’s <b>${net} coins</b> in your purse.${weekReady ? ' Your weekly wage is ready too. Choose where it goes.' : ''}`, [{ t: 'Thanks, Gus.', f: () => { closeDialog(); checkQuests(); if (weekReady) openPayday(); } }]);
+  if (!S.flags.taxLesson) { S.flags.taxLesson = true; lesson('Gross vs net pay', 'Gross pay is the wage before tax. Net pay is what you keep. The guild takes 10% and rounds down, so budget with the net.'); }
+  const taxNote = tax
+    ? `The guild takes 10% and rounds down, so the tax on ${gross} is ${tax}. You keep ${net}.`
+    : `The guild takes 10% and rounds down. On ${gross} gross that is under 1 coin, so the tax is 0 and you keep all ${net}.`;
+  say(n, `<b>Gross pay</b> is the wage before tax. <b>Net pay</b> is what you keep. ${taxNote}${weekReady ? ` Next: a weekly wage is waiting, <b>${WEEK_GROSS}</b> gross. Choose bank or purse.` : ' Next: tally more ledgers, or spend this net pay.'}`, [{ t: 'Thanks, Gus.', f: () => { closeDialog(); checkQuests(); if (weekReady) openPayday(); } }]);
   save();
 }
 function talkOdile(n) {
@@ -525,7 +531,7 @@ function talkInes(n) {
   say(n, qs('scholar') === 1 ? `Ready for more? ${statusLine('scholar')}` : 'Welcome to the Academy. What would you like to learn?', opts);
 }
 function talkHale(n) {
-  if (S.week && S.week.mark && !S.week.heard) return say(n, `I saw your name on the guild board, ${name()}. Credit is how this town decides who to trust, and yours just fell to <b>${S.credit}</b>. While that tab is open, Marlo charges 3 coins a trade instead of 1 and will not sell Guildhall Bonds. Landlady Pim adds 4 coins to your rent. The Counting House has locked the auditor’s desk and the analyst’s orrery. Pay the tab down with Basil. The doors open when the balance hits zero. The score only climbs part of the way back.`, [
+  if (S.week && S.week.mark && !S.week.heard) return say(n, `A credit score, from 300 to 850, is how this town remembers whether you pay. Yours just fell to <b>${S.credit}</b>. While the tab is open that number means a 3-coin trade fee, no Guildhall Bonds, rent 4 higher, and a shut auditor’s desk. Next: pay the tab down with Basil. The doors open at zero, and only some of the points come back.`, [
     { t: 'The town already knows.', f: () => { S.week.heard = true; closeDialog(); maybeFinishWeek(); refreshObjective(); save(); } }, bye]);
   if (S.week && S.week.cleared && !S.week.heardOpen) return say(n, `I watched them wipe the board, ${name()}. Your score is <b>${S.credit}</b>, not what it was, but the cash-only watch is over. The auditor’s desk will answer, and Marlo is selling bonds at a 1-coin fee again.`, [
     { t: 'I’ll go see.', f: () => { S.week.heardOpen = true; closeDialog(); refreshObjective(); save(); } }, bye]);
@@ -630,8 +636,8 @@ function placeWage(where) {
   S.stats.paid += net;
   w.paid = true; w.where = where; w.wageNet = net;
   lesson(where === 'bank' ? 'Saving has a price' : 'Cash has a price', where === 'bank'
-    ? 'You chose interest. At 2% APY the growth is real and slow, and these coins are not in your purse when the guild due arrives. Withdrawing later undoes part of the save.'
-    : 'You chose cash. The bill is easier to pay, and the interest you did not earn is the price of being ready.');
+    ? 'Liquidity is how fast money can pay a bill. These coins are earning at 2% APY, and they are not in your purse until you withdraw them.'
+    : 'Liquidity is how fast money can pay a bill. These coins are ready for the due, and they earn nothing.');
   closeWindow(); markDirty('all'); save(); refreshObjective();
   const purse = coins(), gap = WEEK_BILL - purse;
   toast(`<h3>Wage placed</h3><p>${where === 'bank' ? `${net} coins are in the bank.` : `${net} coins are in your purse.`} Purse now ${fmt(purse)}.</p><p class="hint2">${gap > 0 ? `The ${WEEK_BILL}-coin due will be ${gap} short if it comes from your purse.` : `The ${WEEK_BILL}-coin due is covered by your purse.`}</p>`, '', 5500);
@@ -644,19 +650,28 @@ function openPayday() {
   const y1 = net * Math.pow(1.02, 1), y5 = net * Math.pow(1.02, 5);
   openWindow('Payday', body => {
     const purse = coins(), gap = Math.max(0, WEEK_BILL - purse), cover = purse + net >= WEEK_BILL;
+    const shortLine = gap
+      ? `Banking the ${net} leaves the purse at ${fmt(purse)}, which is ${gap} short of the ${WEEK_BILL} due.`
+      : `Banking the ${net} still leaves the purse at ${fmt(purse)}, and that covers the ${WEEK_BILL} due.`;
+    const keepLine = cover
+      ? `Keeping it makes the purse ${fmt(purse + net)}, which covers the due, and those coins earn nothing.`
+      : `Keeping it makes the purse ${fmt(purse + net)}, which is still short of the due.`;
     body.innerHTML = `
-      <p>Foreman Gus pays this week’s wage on top of the piece-rate already in your purse: <b>${gross}</b> gross, guild tax <b>${tax}</b>, net <b>${net}</b>.</p>
-      <p>On day ${DUE_DAY} the guild due is <b>${WEEK_BILL}</b> coins, and it comes out of your purse first. Your purse holds <b>${fmt(purse)}</b> before this wage.</p>
+      <p><b>Net pay</b> is what you keep after tax. <b>Gross pay</b> is the wage before the cut. This wage is <b>${gross}</b> gross. Guild tax is 10%, so <b>${tax}</b>. Your net is <b>${net}</b>. Only the ${net} can be banked or spent. The ledger piece-rate is already in your purse and is not part of this ${net}.</p>
+      <p>On day ${DUE_DAY} a bill of <b>${WEEK_BILL}</b> comes out of your purse first. The purse holds <b>${fmt(purse)}</b> before this wage.</p>
       <div class="stats">
         <div class="stat"><span>Bank the ${net}</span><b>${gap ? 'Short ' + gap : 'Due covered'}</b></div>
         <div class="stat"><span>Keep the ${net}</span><b>${cover ? 'Due covered' : 'Still short'}</b></div>
         <div class="stat"><span>2% APY, 5 years</span><b>${fmt2(y5)}</b></div>
       </div>
       <div class="choice stack">
-        <button class="pbtn" data-where="bank">Bank ${net} coins<small>Purse stays ${fmt(purse)}. ${gap ? `You will be ${gap} coins short when the due hits, unless you withdraw.` : 'You can still pay the due from your purse.'} Left alone at 2% APY, ${net} becomes about ${fmt2(y1)} in a year and ${fmt2(y5)} in five. That is the interest. It will not cover a bill this week.</small></button>
-        <button class="pbtn primary" data-where="purse">Keep ${net} coins in your purse<small>Purse becomes ${fmt(purse + net)}. ${cover ? 'The due is covered.' : 'You are still short of the due.'} These coins earn nothing. You give up that interest to have them on the day the bill arrives.</small></button>
+        <button class="pbtn" data-where="bank">Bank ${net} coins<small>Purse stays ${fmt(purse)}. ${gap ? `You will be ${gap} short of the ${WEEK_BILL} due unless you withdraw.` : 'The purse can still pay the due.'} At 2% APY this becomes about ${fmt2(y1)} in a year.</small></button>
+        <button class="pbtn primary" data-where="purse">Keep ${net} coins in your purse<small>Purse becomes ${fmt(purse + net)}. ${cover ? 'The due is covered.' : 'Still short of the due.'} These coins earn nothing.</small></button>
       </div>
-      <aside class="lesson"><b>A visible tradeoff</b>Saving earns interest, but money in the bank is not in your purse when a bill comes due. Cash is ready, and idle.</aside>`;
+      ${explain('Liquidity',
+        'Liquidity is how fast money can pay a bill. Coins in your purse are liquid. Coins in the bank earn interest, and they are not in your purse until you withdraw them. APY is that yearly interest, including interest on the interest.',
+        `At 2% APY, ${net} becomes about ${fmt2(y1)} in one year and ${fmt2(y5)} in five. That growth will not pay this week’s bill. ${shortLine} ${keepLine}`,
+        `Bank the ${net}, or keep it in your purse.`)}`;
     body.onclick = e => { const b = e.target.closest('button'); if (!b || !b.dataset.where) return; placeWage(b.dataset.where); };
   });
 }
@@ -672,8 +687,8 @@ function chargeDue(auto) {
   msg(auto
     ? `The week ended with the guild due unpaid. They put ${WEEK_BILL} coins on your tab. Credit score −${hit}, now ${S.credit}.`
     : `You put the guild due of ${WEEK_BILL} coins on your tab. Credit score −${hit}, now ${S.credit}.`, 'bad');
-  lesson('Credit is a reputation', 'A balance you do not pay becomes a story the town tells. Your score fell, and prices and doors follow it until the tab is cleared.');
-  toast(`<h3>The town noticed</h3><p>Credit score ${S.credit} · ${creditBand(S.credit)}. Marlo’s fee is 3 coins. Guildhall Bonds are off the board. The auditor’s desk is shut. Rent is 4 coins higher.</p><p class="hint2">Warden Hale has already heard. Clear the tab with Basil when you can.</p>`, '', 8000);
+  lesson('Credit score', `A credit score runs from 300 to 850. Yours fell by ${hit}, to ${S.credit}. The town charges more and shuts doors until you pay the tab down.`);
+  toast(`<h3>Credit score ${S.credit}</h3><p>A credit score, from 300 to 850, is a memory of whether you pay. Yours fell by ${hit}. In this town that means a 3-coin trade fee, no Guildhall Bonds, a shut auditor’s desk, and rent 4 higher.</p><p class="hint2">Next: pay the ${WEEK_BILL} down with Basil. The doors open at zero.</p>`, '', 8000);
   refreshObjective(); markDirty('all'); save();
 }
 function settleDue(how) {
@@ -702,19 +717,26 @@ function openGuildDue() {
   if (!w || w.bill !== 'due') return;
   openWindow('Guild due', body => {
     const purse = coins(), bank = Math.floor(S.bank), gap = Math.max(0, WEEK_BILL - purse);
+    const afterHit = clamp(S.credit - 35, 300, 850);
     body.innerHTML = `
-      <p>Landlady Pim is collecting the guild’s weekly due: <b>${WEEK_BILL}</b> coins. It is day ${w.day}. Your wage went ${w.where === 'bank' ? 'into the bank' : 'into your purse'}.</p>
+      ${explain('Bill',
+        'A bill is a fixed amount due on a fixed day. Skipping it does not make it free. The cost shows up as a fee, a shut door, or a lower score.',
+        `Pim is collecting ${WEEK_BILL} coins on day ${w.day}, from your purse first. Your purse has ${fmt(purse)} and your savings have ${fmt(bank)}. ${gap ? `Cash is ${gap} short, because the wage went ${w.where === 'bank' ? 'into the bank' : 'into your purse'}.` : 'Your purse covers the bill, so savings can stay put.'}`,
+        `Pay ${WEEK_BILL} from your purse, pull the gap from savings, or put the ${WEEK_BILL} on a guild tab.`)}
       <div class="stats">
         <div class="stat"><span>Purse</span><b>${fmt(purse)}</b></div>
         <div class="stat"><span>Savings</span><b>${fmt(bank)}</b></div>
         <div class="stat"><span>If you pay cash</span><b>${gap ? 'Short ' + gap : 'Covered'}</b></div>
       </div>
       <div class="choice stack">
-        <button class="pbtn primary" data-pay="purse" ${purse >= WEEK_BILL ? '' : 'disabled'}>Pay ${WEEK_BILL} from your purse<small>${gap ? `You are ${gap} coins short. The wage in the bank does not count until you withdraw it.` : 'The due is covered, and your savings stay where they are.'}</small></button>
-        <button class="pbtn" data-pay="mix" ${purse + bank >= WEEK_BILL ? '' : 'disabled'}>Use savings to cover the rest<small>${bank ? `This spends coins you banked. Purse first, then the bank.` : 'You have nothing in the bank.'}</small></button>
-        <button class="pbtn" data-pay="tab">Put ${WEEK_BILL} on your guild tab<small>Credit score −35, down to ${clamp(S.credit - 35, 300, 850)}. The town will change its prices and shut a door until you clear it with Basil.</small></button>
+        <button class="pbtn primary" data-pay="purse" ${purse >= WEEK_BILL ? '' : 'disabled'}>Pay ${WEEK_BILL} from your purse<small>${gap ? `You are ${gap} coins short. Bank coins do not count until you withdraw them.` : 'The bill is covered. Savings stay where they are.'}</small></button>
+        <button class="pbtn" data-pay="mix" ${purse + bank >= WEEK_BILL ? '' : 'disabled'}>Use savings to cover the rest<small>${bank ? 'Purse first, then the bank. Withdrawing spends the coins that were earning.' : 'You have nothing in the bank.'}</small></button>
+        <button class="pbtn" data-pay="tab">Put ${WEEK_BILL} on your guild tab<small>Credit score −35, from ${S.credit} to ${afterHit}. Fee 3, no bonds, desk shut, rent +4.</small></button>
       </div>
-      <aside class="lesson"><b>A bill comes due</b>Interest at 2% APY does not arrive in time to pay this week’s bill. The tradeoff you chose at payday is the reason this window looks the way it does.</aside>`;
+      ${explain('Credit score',
+        'A credit score is a number from 300 to 850. It is a memory of whether you pay on time. A miss takes more points than a later payment gives back.',
+        `Yours is ${S.credit}. A tab for this bill cuts it by 35, to ${afterHit}. The town then charges 3 coins a trade instead of 1, takes Guildhall Bonds off the board, shuts the auditor’s desk, and adds 4 coins to rent.`,
+        `Pay the ${WEEK_BILL} if you can. If you take the tab, pay it down with Basil. The doors open when the balance hits zero.`)}`;
     body.onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled || !b.dataset.pay) return; settleDue(b.dataset.pay); };
   });
 }
@@ -755,7 +777,7 @@ function applyTabPayment(n) {
     w.owed = 0; w.mark = false; w.bill = 'paid'; w.cleared = true; w.sawDoorOpen = false; w.sawBondsOpen = false;
     banner('Tab cleared', 'The town takes your name down');
     msg(`You pay the guild tab off.${p.bank ? ` ${p.bank} coins came from savings.` : ''} Credit score ${before} → ${S.credit}. Marlo’s fee is 1 coin, Guildhall Bonds are back, and the auditor’s desk is open.`, 'good');
-    lesson('Paying a past-due bill', 'Paying the balance down lifts your score. When it hits zero, the town opens the doors and drops the extra fees. The missed payment is not erased. The rest of the drop stays.');
+    lesson('Paying down', 'Paying down means coins off the balance. At zero the fee, the bonds, the desk, and the rent surcharge go back. You do not get the whole score drop back.');
     toast(`<h3>The town opens up</h3><p>Credit ${S.credit}, up ${w.restored} from the bottom. Rent loses its 4-coin surcharge. The auditor’s desk answers, and Marlo will sell bonds at 1 coin a trade.</p>`, '', 7000);
   } else {
     msg(`You pay ${n} coins on the guild tab. ${w.owed} still owed. Credit score ${before} → ${S.credit}. The desk and the bonds stay shut until the balance is zero.`, gain ? 'good' : '');
@@ -770,7 +792,7 @@ function openPaydown() {
     const draw = () => {
       const afford = Math.floor(coins() + S.bank), max = Math.min(w.owed, afford);
       body.innerHTML = `
-        <p>The guild tab is <b>${w.owed}</b> coins. Your score is <b>${S.credit}</b>, after a drop of ${w.hit || 35}. Paying it down gives some of that back. The town keeps the doors shut until the balance is <b>zero</b>.</p>
+        <p>You owe <b>${w.owed}</b>. Your score is <b>${S.credit}</b> after a drop of ${w.hit || 35}. The doors stay shut until the balance is <b>zero</b>.</p>
         <div class="stats">
           <div class="stat"><span>Still owed</span><b>${w.owed}</b></div>
           <div class="stat"><span>You can pay</span><b>${fmt(afford)}</b></div>
@@ -780,7 +802,10 @@ function openPaydown() {
         <div class="amount">${stepper('tab-amt', max, max)}
           <button class="pbtn primary" data-pay="1">Pay</button></div>
         <p class="note" id="tab-preview"></p>
-        <aside class="lesson"><b>A way back</b>Every payment lifts your score a little. The last coin is the one the town cares about: fee back to 1, Guildhall Bonds on the board, and the auditor’s desk open. You do not get the whole drop back.</aside>`}`;
+        ${explain('Paying down',
+          'Paying down means handing over coins to shrink what you owe. The balance falls by the amount you pay. It does not fall because of interest you hoped to earn.',
+          `You owe ${w.owed}. Your score is ${S.credit} after a drop of ${w.hit || 35}. Payments give back up to ${TAB_RESTORE} points in total, so a full payoff lands on ${clamp(S.credit + (TAB_RESTORE - (w.restored || 0)), 300, 850)}, not on the score you had before the hit.`,
+          `Pay some, or pay all ${w.owed}. At zero the trade fee is 1 coin, Guildhall Bonds are for sale, the auditor’s desk opens, and rent loses its 4-coin surcharge.`)}`}`;
       const sync = () => {
         const pay = body.querySelector('[data-pay]'); if (!pay) return;
         const n = clamp(readAmt('tab-amt', max) || max, 1, max);
