@@ -108,6 +108,7 @@ const OBJECTS = [
   { type: 'terminal', x: 38, y: 15, name: 'Analyst’s orrery', verb: 'Analyse-at', req: 18, item: 'ledger_analyst', xp: 55, ex: 'A brass calculating engine for market analysis. Needs Earning level 18.' },
   { type: 'chest', x: 18, y: 13, name: 'Bank chest', verb: 'Use', act: () => openBank(), ex: 'An iron-bound deposit chest. Coins inside earn interest.' },
   { type: 'ticker', x: 36, y: 31, name: 'Ticker board', verb: 'Read', act: () => openMarket(), ex: 'Chalk prices, updated every month-end by a very tired runner.' },
+  { type: 'marketdesk', x: 28, y: 21, name: 'Market desk', verb: 'Read', act: () => openQuoteDesk(), ex: 'One delayed price from outside town, the earnings behind it, and a moving average.' },
   { type: 'board', x: 18, y: 31, name: 'Budget board', verb: 'Study', act: () => openBudget(), ex: 'Expense notes pinned under three headings: Needs, Wants, Saves.' },
   { type: 'lectern', x: 46, y: 18, name: 'Lectern', verb: 'Study', act: () => openQuiz(), ex: 'An open copy of “Coin & Consequence”. Someone has underlined the word compound.' },
   { type: 'fountain', x: 25, y: 17, w: 2, h: 2, name: 'Wishing fountain', verb: 'Toss-coin', act: () => tossCoin(), ex: 'The bottom glitters with coins. None of them are earning interest.' },
@@ -179,7 +180,7 @@ function defaultState() {
   const s = { v: 2, started: false, profile: { name: 'Traveler', shirt: SHIRTS[0], hair: HAIRS[0], skin: SKINS[1] }, settings: defaultSettings(),
     inv: Array(24).fill(null), bank: 0, vault: false, maxBank: 0, xp: {}, quests: {}, qp: {}, flags: {}, hold: {}, prices: {}, loan: null,
     credit: 650, month: 1, monthT: 0, priceIndex: 1, netHist: [], realHist: [], interestEarned: 0, pos: { x: 25, y: 23 }, asked: [],
-    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false, week: freshWeek() };
+    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false, week: freshWeek(), wire: null };
   SKILLS.forEach(k => s.xp[k.id] = 0);
   QUESTS.forEach(q => s.quests[q.id] = 0);
   s.inv[0] = { id: 'coins', n: 50 };
@@ -211,19 +212,25 @@ function load() {
   } catch (e) { /* storage unavailable or corrupt */ }
   return null;
 }
-const account = { mode: 'local', email: null, cloudSave: null, timer: 0 };
+const account = { mode: 'local', email: null, cloudSave: null, timer: 0, chain: Promise.resolve(), dirty: false };
 function persistSave(immediate) {
   if (!S || !S.started) return;
   try { S.pos = { x: player.x, y: player.y }; } catch (e) { /* player not placed yet */ }
   if (account.mode === 'cloud' && account.email) {
-    const body = JSON.stringify(S);
-    const send = () => fetch('/api/account/save', {
-      method: 'PUT', credentials: 'same-origin', keepalive: true,
-      headers: { 'content-type': 'application/json' }, body,
-    }).catch(() => {});
+    account.dirty = true;
+    const flush = () => {
+      if (!account.dirty) return account.chain;
+      account.dirty = false;
+      const body = JSON.stringify(S);
+      account.chain = account.chain.then(() => fetch('/api/account/save', {
+        method: 'PUT', credentials: 'same-origin', keepalive: true,
+        headers: { 'content-type': 'application/json' }, body,
+      }).catch(() => {}));
+      return account.chain;
+    };
     clearTimeout(account.timer);
-    if (!immediate) { account.timer = setTimeout(send, 300); return; }
-    return send();
+    if (!immediate) { account.timer = setTimeout(flush, 300); return; }
+    return flush();
   }
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* storage unavailable */ }
 }
@@ -337,8 +344,9 @@ function payBill(n) {
 }
 const price = sym => S.prices[sym][S.prices[sym].length - 1];
 const portfolioValue = () => Object.keys(S.hold).reduce((a, k) => a + S.hold[k].n * price(k), 0);
+const wireValue = () => (S.wire && S.wire.shares) ? S.wire.shares * (S.wire.mark || S.wire.price || 0) : 0;
 const guildDebt = () => (S.week && S.week.owed) || 0;
-const netWorth = () => coins() + S.bank + portfolioValue() - (S.loan ? S.loan.bal : 0) - guildDebt();
+const netWorth = () => coins() + S.bank + portfolioValue() + wireValue() - (S.loan ? S.loan.bal : 0) - guildDebt();
 const lvl = id => levelOf(S.xp[id]);
 const rent = () => Math.max(1, Math.round(20 * S.priceIndex) - (lvl('budgeting') >= 10 ? 2 : 0)) + ((S.week && S.week.mark) ? 4 : 0);
 function loanTerms() {
@@ -1009,6 +1017,85 @@ function sparkline(cv, data, color) {
   c.beginPath(); data.forEach((v, i) => i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v))); c.strokeStyle = color; c.lineWidth = 1.8; c.lineJoin = 'round'; c.stroke();
   circ(c, X(data.length - 1), Y(data[data.length - 1]), 3, color);
 }
+function quoteWhen(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'the last print';
+  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) + ' ET';
+}
+function openQuoteDesk() {
+  openWindow('Market desk', body => {
+    let quote = null, failed = false;
+    const render = () => {
+      if (!quote) {
+        body.innerHTML = failed
+          ? `<p class="note">The wire is quiet, so there is no price to buy.</p><div class="choice stack"><button class="pbtn" data-skip>Skip</button></div>`
+          : `<p class="note">Asking the wire for a delayed price…</p>`;
+        return;
+      }
+      const cost = Math.max(1, Math.ceil(quote.price));
+      const held = S.wire && S.wire.symbol === quote.symbol ? S.wire : null;
+      const side = quote.price > quote.average ? 'above' : quote.price < quote.average ? 'below' : 'on';
+      const earn = quote.earnings == null ? 'The feed did not include trailing earnings.' : `Trailing earnings are ${fmt2(quote.earnings)} dollars a share${quote.earningsAsOf ? `, reported ${quote.earningsAsOf}` : ''}.`;
+      const multiple = quote.multiple == null ? 'There is no price-to-earnings multiple on this print.' : `${fmt2(quote.price)} divided by ${fmt2(quote.earnings)} is ${quote.multiple.toFixed(1)} times those earnings.`;
+      body.innerHTML = `
+        <div class="stats">
+          <div class="stat"><span>Delayed price</span><b>${fmt2(quote.price)}</b></div>
+          <div class="stat"><span>Earnings / share</span><b>${quote.earnings == null ? '—' : fmt2(quote.earnings)}</b></div>
+          <div class="stat"><span>Multiple</span><b>${quote.multiple == null ? '—' : quote.multiple.toFixed(1) + '×'}</b></div>
+          <div class="stat"><span>${quote.averageDays}-day average</span><b>${fmt2(quote.average)}</b></div>
+        </div>
+        <p class="note">${held ? `You hold <b>${held.shares}</b> share${held.shares > 1 ? 's' : ''} of ${esc(quote.symbol)}, paid ${fmt(held.cost)} coins. Your purse holds ${fmt(coins())}.` : `You hold none of this share. Your purse holds ${fmt(coins())}.`}</p>
+        <div class="choice stack">
+          <button class="pbtn primary" data-buy="1" ${coins() < cost ? 'disabled' : ''}>Buy 1 share · ${fmt(cost)} coins<small>One share of ${esc(quote.symbol)}, rounded up from ${fmt2(quote.price)} dollars.</small></button>
+          <button class="pbtn" data-skip>Skip</button>
+        </div>
+        <p><b>${esc(quote.name)}</b> (${esc(quote.symbol)}) · last print ${esc(quoteWhen(quote.asOf))}. A delayed public price, not a live quote.</p>
+        <canvas data-spark="wire" aria-label="Recent daily closes"></canvas>
+        ${explain(
+          'Price, earnings, and a moving average',
+          'A delayed price is the last trade a public feed has posted. A multiple is that price divided by trailing earnings per share. A moving average is the average of recent daily closes, which smooths a single day’s jump.',
+          `${esc(quote.name)} last printed at ${fmt2(quote.price)}. ${earn} ${multiple} The ${quote.averageDays}-day average is ${fmt2(quote.average)}, and the price is ${side} it.`,
+          held ? `Buy another share for ${cost} coins, or skip.` : `Buy one share for ${cost} coins, or skip.`
+        )}`;
+      const cv = body.querySelector('canvas[data-spark="wire"]');
+      if (cv) sparkline(cv, quote.closes, '#1d7c84');
+    };
+    body.onclick = e => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      if (b.dataset.skip !== undefined) { closeWindow(); return; }
+      if (b.dataset.buy === undefined || !quote) return;
+      const cost = Math.max(1, Math.ceil(quote.price));
+      if (coins() < cost) return msg(`You need ${cost} coins for one share. Your purse has ${coins()}.`, 'bad');
+      invRemove('coins', cost);
+      const prev = S.wire && S.wire.symbol === quote.symbol ? S.wire : null;
+      S.wire = {
+        symbol: quote.symbol, name: quote.name,
+        shares: (prev ? prev.shares : 0) + 1,
+        cost: (prev ? prev.cost : 0) + cost,
+        price: quote.price, mark: quote.price,
+      };
+      sfx('coin');
+      msg(`You buy 1 share of ${quote.symbol} for ${cost} coins. The delayed price was ${fmt2(quote.price)}.`, '', 'money');
+      if (!S.flags.wireBuy) {
+        S.flags.wireBuy = true;
+        addXP('investing', 25);
+        lesson('A real share', `You paid whole coins for a delayed print of ${quote.symbol}. The price can move before the next print, and this is one company, not the whole market.`);
+      }
+      markDirty('all'); render(); persistSave(true);
+    };
+    body.innerHTML = `<p class="note">Asking the wire for a delayed price…</p>`;
+    fetch('/api/market/quote', { headers: { accept: 'application/json' } })
+      .then(async res => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'no quote');
+        quote = data;
+        if (S.wire && S.wire.symbol === quote.symbol) { S.wire.mark = quote.price; S.wire.name = quote.name; }
+        render();
+      })
+      .catch(() => { failed = true; render(); });
+    return render;
+  });
+}
 function openMarket() {
   if (S.week && S.week.mark) { S.week.sawPrice = true; maybeFinishWeek(); }
   if (S.week && S.week.cleared && !S.week.mark) { S.week.sawBondsOpen = true; refreshObjective(); save(); }
@@ -1611,6 +1698,11 @@ function drawObject(c, o, t) {
   const shadow = (w = 13) => { c.fillStyle = 'rgba(0,0,0,.28)'; ell(c, cx, Y + TS - 4, w, 4); c.fill(); };
   c.lineJoin = 'round';
   switch (o.type) {
+    case 'marketdesk': {
+      shadow(14); c.fillStyle = '#4a311c'; c.fillRect(X + 5, Y + 16, 3, 13); c.fillRect(X + 24, Y + 16, 3, 13);
+      c.fillStyle = '#c4a15a'; rr(c, X + 2, Y + 8, 28, 10, 2); c.fill(); c.strokeStyle = '#5b4419'; c.lineWidth = 1.2; c.stroke();
+      c.fillStyle = '#10241c'; c.fillRect(X + 6, Y + 1, 20, 10); c.strokeStyle = '#7be08a'; c.lineWidth = 1.2; c.beginPath();
+      for (let i = 0; i < 6; i++) { const yy = Y + 6 - Math.sin(t * 1.4 + i) * 2.2; i ? c.lineTo(X + 8 + i * 3, yy) : c.moveTo(X + 8, yy); } c.stroke(); break; }
     case 'desk': case 'auditdesk': {
       shadow(14); c.fillStyle = '#4a311c'; c.fillRect(X + 5, Y + 16, 3, 13); c.fillRect(X + 24, Y + 16, 3, 13);
       c.fillStyle = o.type === 'desk' ? '#8a5a32' : '#6e3a2a'; rr(c, X + 2, Y + 8, 28, 10, 2); c.fill(); c.strokeStyle = 'rgba(20,12,6,.7)'; c.lineWidth = 1.2; c.stroke();
@@ -1868,6 +1960,7 @@ function renderPanel(force) {
     const pv = portfolioValue(), debt = (S.loan ? S.loan.bal : 0) + guildDebt(), nw = netWorth(), rep = S.lastReport;
     body.innerHTML = `<h3 class="sec-h">Balance sheet</h3><table class="ledger"><tbody>
       <tr><td>Purse</td><td>${fmt(coins())}</td></tr><tr><td>Savings (${S.vault ? '5%' : '2%'} APY)</td><td>${fmt2(S.bank)}</td></tr><tr><td>Investments</td><td>${fmt2(pv)}</td></tr>
+      ${S.wire && S.wire.shares ? `<tr><td>${esc(S.wire.name || S.wire.symbol)} (${esc(S.wire.symbol)})</td><td>${S.wire.shares} share${S.wire.shares > 1 ? 's' : ''} · ${fmt2(wireValue())}</td></tr>` : ''}
       <tr><td>Debt</td><td class="${debt ? 'neg' : ''}">${debt ? '−' + fmt2(debt) : '0'}</td></tr><tr class="sum"><td>Net worth</td><td>${fmt2(nw)}</td></tr>
       <tr><td>In month-1 prices</td><td>${fmt2(nw / S.priceIndex)}</td></tr></tbody></table>
       <canvas id="nwchart" aria-label="Net worth history"></canvas><div class="legend"><span><i style="background:#d9b052"></i>Net worth</span><span><i style="background:#5ec2b1"></i>In month-1 prices</span></div>
