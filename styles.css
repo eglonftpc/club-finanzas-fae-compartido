@@ -416,6 +416,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 #win-body { padding: 16px 20px 20px; overflow: auto; min-height: 0; }
 #win-body p { margin: 0 0 10px; line-height: 1.5; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.fnbar .stat span { letter-spacing: .14em; font-size: .72em; }
 .stat {
   background: rgba(255, 255, 255, .55);
   border: 1px solid rgba(210, 194, 164, .9);
