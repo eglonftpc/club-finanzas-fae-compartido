@@ -6,7 +6,7 @@
  */
 (() => {
 'use strict';
-const { SKILLS, ITEMS, ASSETS, BUDGET_CARDS, QUIZ, MONTH_EVENTS, FOLK_TIPS, GLOSSARY } = window.LLDATA;
+const { SKILLS, ITEMS, ASSETS, BUDGET_CARDS, QUIZ, MONTH_EVENTS, FOLK_TIPS, GLOSSARY, INVESTOR_DEALS } = window.LLDATA;
 
 /* ======================= helpers ======================= */
 const TS = 32, COLS = 56, ROWS = 40, MAX_LVL = 50, SAVE_KEY = 'ledgerlands-save-v2', OLD_KEY = 'ledgerlands-save-v1';
@@ -109,6 +109,7 @@ const OBJECTS = [
   { type: 'chest', x: 18, y: 13, name: 'Bank chest', verb: 'Use', act: () => openBank(), ex: 'An iron-bound deposit chest. Coins inside earn interest.' },
   { type: 'ticker', x: 36, y: 31, name: 'Ticker board', verb: 'Read', act: () => openMarket(), ex: 'Chalk prices, updated every month-end by a very tired runner.' },
   { type: 'marketdesk', x: 28, y: 21, name: 'Market desk', verb: 'Read', act: () => openQuoteDesk(), ex: 'One delayed price from outside town, the earnings behind it, and a moving average.' },
+  { type: 'investordesk', x: 32, y: 21, name: 'Investor desk', verb: 'Read', act: () => openInvestorDesk(), ex: 'Seven deals, in order. Early on, a cheap weak business is one puff. Later, a wonderful business at a fair price is a hold.' },
   { type: 'board', x: 18, y: 31, name: 'Budget board', verb: 'Study', act: () => openBudget(), ex: 'Expense notes pinned under three headings: Needs, Wants, Saves.' },
   { type: 'lectern', x: 46, y: 18, name: 'Lectern', verb: 'Study', act: () => openQuiz(), ex: 'An open copy of “Coin & Consequence”. Someone has underlined the word compound.' },
   { type: 'fountain', x: 25, y: 17, w: 2, h: 2, name: 'Wishing fountain', verb: 'Toss-coin', act: () => tossCoin(), ex: 'The bottom glitters with coins. None of them are earning interest.' },
@@ -180,7 +181,7 @@ function defaultState() {
   const s = { v: 2, started: false, profile: { name: 'Traveler', shirt: SHIRTS[0], hair: HAIRS[0], skin: SKINS[1] }, settings: defaultSettings(),
     inv: Array(24).fill(null), bank: 0, vault: false, maxBank: 0, xp: {}, quests: {}, qp: {}, flags: {}, hold: {}, prices: {}, loan: null,
     credit: 650, month: 1, monthT: 0, priceIndex: 1, netHist: [], realHist: [], interestEarned: 0, pos: { x: 25, y: 23 }, asked: [],
-    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false, week: freshWeek(), wire: null };
+    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false, week: freshWeek(), wire: null, investor: { book: [] } };
   SKILLS.forEach(k => s.xp[k.id] = 0);
   QUESTS.forEach(q => s.quests[q.id] = 0);
   s.inv[0] = { id: 'coins', n: 50 };
@@ -345,8 +346,10 @@ function payBill(n) {
 const price = sym => S.prices[sym][S.prices[sym].length - 1];
 const portfolioValue = () => Object.keys(S.hold).reduce((a, k) => a + S.hold[k].n * price(k), 0);
 const wireValue = () => (S.wire && S.wire.shares) ? S.wire.shares * (S.wire.mark || S.wire.price || 0) : 0;
+const investorBook = () => (S.investor && Array.isArray(S.investor.book)) ? S.investor.book : [];
+const investorValue = () => investorBook().reduce((a, d) => a + (d.choice === 'buy' ? (d.cost || 0) : 0), 0);
 const guildDebt = () => (S.week && S.week.owed) || 0;
-const netWorth = () => coins() + S.bank + portfolioValue() + wireValue() - (S.loan ? S.loan.bal : 0) - guildDebt();
+const netWorth = () => coins() + S.bank + portfolioValue() + wireValue() + investorValue() - (S.loan ? S.loan.bal : 0) - guildDebt();
 const lvl = id => levelOf(S.xp[id]);
 const rent = () => Math.max(1, Math.round(20 * S.priceIndex) - (lvl('budgeting') >= 10 ? 2 : 0)) + ((S.week && S.week.mark) ? 4 : 0);
 function loanTerms() {
@@ -1016,6 +1019,68 @@ function sparkline(cv, data, color) {
   c.lineTo(X(data.length - 1), h); c.lineTo(X(0), h); c.closePath(); c.globalAlpha = .16; c.fillStyle = color; c.fill(); c.globalAlpha = 1;
   c.beginPath(); data.forEach((v, i) => i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v))); c.strokeStyle = color; c.lineWidth = 1.8; c.lineJoin = 'round'; c.stroke();
   circ(c, X(data.length - 1), Y(data[data.length - 1]), 3, color);
+}
+const INVESTOR_KICKER = { butt: 'Early style · cigar butt', bridge: 'The bridge · float', quality: 'Later style · hold', mistake: 'The mistake' };
+function openInvestorDesk() {
+  if (!S.investor || !Array.isArray(S.investor.book)) S.investor = { book: [] };
+  openWindow('Investor desk', body => {
+    const paint = () => {
+      const book = S.investor.book;
+      const deal = INVESTOR_DEALS[book.length];
+      const bookLine = book.length
+        ? `<p class="note">Your book: ${book.map(d => `${esc(d.short)} · ${d.choice === 'buy' ? 'bought ' + fmt(d.cost) : 'passed'}`).join(' · ')}</p>`
+        : '';
+      if (!deal) {
+        body.innerHTML = `
+          ${bookLine}
+          <p>The book is closed. Seven choices, kept in this save.</p>
+          ${explain(
+            'Two styles',
+            'Early on, a cigar butt is a weak business you buy cheap, take the one puff, and sell. Time works against it. Later, a wonderful business at a fair price is a hold. A moat, a high return on capital, and free cash flow let time work for you.',
+            'Dexter sits between them: paying for a business with no moat by handing over stock of a wonderful one.',
+            'The choices stay in your save. The market desk, just west of here, is a separate delayed price.'
+          )}
+          <div class="choice stack"><button class="pbtn" data-close="1">Close the book</button></div>`;
+        body.scrollTop = 0;
+        return;
+      }
+      const kicker = deal.shift ? 'Later style · the quality shift' : INVESTOR_KICKER[deal.style];
+      body.innerHTML = `
+        ${bookLine}
+        <p class="note">${esc(kicker)} · ${book.length + 1} of ${INVESTOR_DEALS.length}</p>
+        <p><b>${esc(deal.name)}</b> · ${esc(deal.when)}. ${esc(deal.real)} The town stake is <b>${fmt(deal.stake)} coins</b>. Your purse holds ${fmt(coins())}.</p>
+        <div class="stats">${deal.stats.map(([k, v]) => `<div class="stat"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
+        <div class="choice stack">
+          <button class="pbtn primary" data-buy="1" ${coins() < deal.stake ? 'disabled' : ''}>${deal.style === 'mistake' ? 'Buy it anyway' : 'Buy'} · ${fmt(deal.stake)} coins<small>${esc(deal.next)}</small></button>
+          <button class="pbtn" data-pass="1">Pass</button>
+        </div>
+        ${explain(esc(deal.term), esc(deal.def), esc(deal.here), esc(deal.next))}`;
+      body.scrollTop = 0;
+    };
+    body.onclick = e => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      if (b.dataset.close !== undefined) { closeWindow(); return; }
+      const deal = INVESTOR_DEALS[S.investor.book.length];
+      if (!deal) return;
+      if (b.dataset.buy !== undefined) {
+        if (coins() < deal.stake) return msg(`You need ${deal.stake} coins. Your purse has ${coins()}.`, 'bad');
+        invRemove('coins', deal.stake);
+        S.investor.book.push({ id: deal.id, short: deal.short, choice: 'buy', cost: deal.stake, style: deal.style });
+        sfx('coin');
+        msg(deal.bought, '', 'money');
+        if (deal.style === 'butt' && !S.flags.investorButt) { S.flags.investorButt = true; addXP('investing', 20); lesson('Cigar butt', 'A weak business bought cheap is one puff. Take it and sell. Time works against the business.'); }
+        if (deal.style === 'quality' && deal.shift && !S.flags.investorShift) { S.flags.investorShift = true; addXP('investing', 30); lesson('Wonderful business', 'A moat, a high return on capital, and free cash flow. Pay a fair price and hold. Time works for it.'); }
+        if (deal.style === 'mistake' && !S.flags.investorMistake) { S.flags.investorMistake = true; lesson('Paying in stock', 'Stock of a wonderful business is a claim on its moat and its cash. Do not trade that claim for a business with no moat.'); }
+      } else if (b.dataset.pass !== undefined) {
+        S.investor.book.push({ id: deal.id, short: deal.short, choice: 'pass', cost: 0, style: deal.style });
+        msg(deal.passed, '', 'game');
+        if (deal.style === 'mistake' && !S.flags.investorMistake) { S.flags.investorMistake = true; lesson('Paying in stock', 'You kept the claim. Stock of a wonderful business is worth more than a business with no moat.'); }
+      } else return;
+      markDirty('all'); paint(); persistSave(true);
+    };
+    paint();
+    return paint;
+  });
 }
 function quoteWhen(iso) {
   const d = new Date(iso);
@@ -1698,6 +1763,11 @@ function drawObject(c, o, t) {
   const shadow = (w = 13) => { c.fillStyle = 'rgba(0,0,0,.28)'; ell(c, cx, Y + TS - 4, w, 4); c.fill(); };
   c.lineJoin = 'round';
   switch (o.type) {
+    case 'investordesk': {
+      shadow(14); c.fillStyle = '#4a311c'; c.fillRect(X + 5, Y + 16, 3, 13); c.fillRect(X + 24, Y + 16, 3, 13);
+      c.fillStyle = '#8a6230'; rr(c, X + 2, Y + 8, 28, 10, 2); c.fill(); c.strokeStyle = '#5b4419'; c.lineWidth = 1.2; c.stroke();
+      c.fillStyle = '#f2ead6'; c.fillRect(X + 8, Y + 1, 8, 11); c.fillStyle = '#e4c27a'; c.fillRect(X + 16, Y + 1, 8, 11);
+      c.strokeStyle = '#5b4419'; c.strokeRect(X + 8, Y + 1, 16, 11); c.beginPath(); c.moveTo(X + 16, Y + 1); c.lineTo(X + 16, Y + 12); c.stroke(); break; }
     case 'marketdesk': {
       shadow(14); c.fillStyle = '#4a311c'; c.fillRect(X + 5, Y + 16, 3, 13); c.fillRect(X + 24, Y + 16, 3, 13);
       c.fillStyle = '#c4a15a'; rr(c, X + 2, Y + 8, 28, 10, 2); c.fill(); c.strokeStyle = '#5b4419'; c.lineWidth = 1.2; c.stroke();
@@ -1961,6 +2031,7 @@ function renderPanel(force) {
     body.innerHTML = `<h3 class="sec-h">Balance sheet</h3><table class="ledger"><tbody>
       <tr><td>Purse</td><td>${fmt(coins())}</td></tr><tr><td>Savings (${S.vault ? '5%' : '2%'} APY)</td><td>${fmt2(S.bank)}</td></tr><tr><td>Investments</td><td>${fmt2(pv)}</td></tr>
       ${S.wire && S.wire.shares ? `<tr><td>${esc(S.wire.name || S.wire.symbol)} (${esc(S.wire.symbol)})</td><td>${S.wire.shares} share${S.wire.shares > 1 ? 's' : ''} · ${fmt2(wireValue())}</td></tr>` : ''}
+      ${investorBook().filter(d => d.choice === 'buy').map(d => `<tr><td>${esc(d.short)} (lesson)</td><td>${fmt(d.cost)}</td></tr>`).join('')}
       <tr><td>Debt</td><td class="${debt ? 'neg' : ''}">${debt ? '−' + fmt2(debt) : '0'}</td></tr><tr class="sum"><td>Net worth</td><td>${fmt2(nw)}</td></tr>
       <tr><td>In month-1 prices</td><td>${fmt2(nw / S.priceIndex)}</td></tr></tbody></table>
       <canvas id="nwchart" aria-label="Net worth history"></canvas><div class="legend"><span><i style="background:#d9b052"></i>Net worth</span><span><i style="background:#5ec2b1"></i>In month-1 prices</span></div>
