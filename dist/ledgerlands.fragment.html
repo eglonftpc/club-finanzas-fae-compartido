@@ -425,6 +425,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 #win-body { padding: 16px 20px 20px; overflow: auto; min-height: 0; }
 #win-body p { margin: 0 0 10px; line-height: 1.5; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.fnbar .stat span { letter-spacing: .14em; font-size: .72em; }
 .stat {
   background: rgba(255, 255, 255, .55);
   border: 1px solid rgba(210, 194, 164, .9);
@@ -1331,6 +1332,7 @@ const OBJECTS = [
   { type: 'ticker', x: 36, y: 31, name: 'Ticker board', verb: 'Read', act: () => openMarket(), ex: 'Chalk prices, updated every month-end by a very tired runner.' },
   { type: 'marketdesk', x: 28, y: 21, name: 'Market desk', verb: 'Read', act: () => openQuoteDesk(), ex: 'One delayed price from outside town, the earnings behind it, and a moving average.' },
   { type: 'investordesk', x: 32, y: 21, name: 'Investor desk', verb: 'Read', act: () => openInvestorDesk(), ex: 'Seven deals, in order. Early on, a cheap weak business is one puff. Later, a wonderful business at a fair price is a hold.' },
+  { type: 'guilddesk', x: 32, y: 31, name: 'Guildhall desk', verb: 'Read', act: () => openGuildhall(), ex: 'A gilt function bar: the delayed last price, the earnings multiple, and the moat already in your save.' },
   { type: 'board', x: 18, y: 31, name: 'Budget board', verb: 'Study', act: () => openBudget(), ex: 'Expense notes pinned under three headings: Needs, Wants, Saves.' },
   { type: 'lectern', x: 46, y: 18, name: 'Lectern', verb: 'Study', act: () => openQuiz(), ex: 'An open copy of “Coin & Consequence”. Someone has underlined the word compound.' },
   { type: 'fountain', x: 25, y: 17, w: 2, h: 2, name: 'Wishing fountain', verb: 'Toss-coin', act: () => tossCoin(), ex: 'The bottom glitters with coins. None of them are earning interest.' },
@@ -1402,7 +1404,7 @@ function defaultState() {
   const s = { v: 2, started: false, profile: { name: 'Traveler', shirt: SHIRTS[0], hair: HAIRS[0], skin: SKINS[1] }, settings: defaultSettings(),
     inv: Array(24).fill(null), bank: 0, vault: false, maxBank: 0, xp: {}, quests: {}, qp: {}, flags: {}, hold: {}, prices: {}, loan: null,
     credit: 650, month: 1, monthT: 0, priceIndex: 1, netHist: [], realHist: [], interestEarned: 0, pos: { x: 25, y: 23 }, asked: [],
-    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false, week: freshWeek(), wire: null, investor: { book: [] } };
+    stats: { ledgers: 0, sorted: 0, quiz: 0, paid: 0 }, petePaid: 0, journal: [], lastReport: null, trackQuest: null, paused: false, week: freshWeek(), wire: null, investor: { book: [] }, guild: null };
   SKILLS.forEach(k => s.xp[k.id] = 0);
   QUESTS.forEach(q => s.quests[q.id] = 0);
   s.inv[0] = { id: 'coins', n: 50 };
@@ -2307,6 +2309,99 @@ function openInvestorDesk() {
     return paint;
   });
 }
+const MOAT_WORD = { brk: 'None', nico: 'Not a moat', sees: 'Brand', ko: 'Wide', dexter: 'None', bnsf: 'Track', aapl: 'Ecosystem' };
+function storedMoat() {
+  const book = investorBook();
+  if (!book.length) return 'No choice yet';
+  const last = book[book.length - 1];
+  return `${MOAT_WORD[last.id] || last.short} · ${last.choice === 'buy' ? 'bought' : 'passed'}`;
+}
+function guildGuide() {
+  return [
+    concept('Last price', 'A last price is the newest trade a public tape has posted for this name. LAST on the bar is that print. Buy pays town coins for one share, rounded up. Pass leaves the purse alone.'),
+    concept('Earnings multiple', 'An earnings multiple is the last price divided by trailing earnings per share. MULT is that split. You would pay that many dollars for each dollar the company recently earned. A higher multiple is a richer price for the same earnings.'),
+    concept('Moat', 'A moat is what keeps a customer from leaving for a cheaper lookalike. MOAT reads the buy or pass already stored in your save. If the book is empty, the bar says no choice yet.'),
+    concept('Why the print is delayed', 'The print is delayed because this tape is not the trade happening this second. It is the last one a public feed has caught. The price can change before the next print. You still choose with the number on LAST.'),
+  ].join('');
+}
+function openGuildhall() {
+  if (!S.guild || typeof S.guild !== 'object') S.guild = { print: null, choice: null, moat: null };
+  openWindow('Guildhall desk', body => {
+    let quote = null, failed = false, guide = false;
+    const paint = () => {
+      const print = quote || S.guild.print;
+      const live = !!quote;
+      const cost = print ? Math.max(1, Math.ceil(print.price)) : 0;
+      const moat = storedMoat();
+      const last = print ? fmt2(print.price) : '—';
+      const mult = print && print.multiple != null ? Number(print.multiple).toFixed(1) + '×' : '—';
+      const quiet = failed && !live;
+      body.innerHTML = `
+        <div class="stats fnbar" aria-label="Function bar">
+          <div class="stat"><span>LAST</span><b>${esc(last)}</b></div>
+          <div class="stat"><span>MULT</span><b>${esc(mult)}</b></div>
+          <div class="stat"><span>MOAT</span><b>${esc(moat)}</b></div>
+        </div>
+        <p>${print ? `<b>${esc(print.name || print.symbol)}</b> (${esc(print.symbol)})${print.asOf ? ` · last print ${esc(quoteWhen(print.asOf))}` : ''}.` : 'No delayed print is in the save yet.'} ${quiet ? 'The wire is quiet. LAST and MULT stay on the saved print, and buy stays shut.' : live ? 'This print is delayed, not a trade happening now.' : 'Asking the wire for the delayed print…'} Your purse holds ${fmt(coins())}.${print && live ? ` One share is <b>${fmt(cost)} coins</b>, rounded up.` : ''}${S.guild.choice ? ` You ${S.guild.choice === 'buy' ? 'bought' : 'passed'} this reading.` : ''}</p>
+        <div class="choice stack">
+          <button class="pbtn" data-guide="1">${guide ? 'Close the guide' : 'Open the guide'}</button>
+          <button class="pbtn primary" data-buy="1" ${!live || coins() < cost ? 'disabled' : ''}>Buy 1 share${live ? ` · ${fmt(cost)} coins` : ''}</button>
+          <button class="pbtn" data-pass="1">Pass</button>
+        </div>
+        ${guide ? guildGuide() : ''}`;
+      body.scrollTop = 0;
+    };
+    const remember = q => {
+      S.guild.print = { symbol: q.symbol, name: q.name, price: q.price, earnings: q.earnings, multiple: q.multiple, asOf: q.asOf };
+      S.guild.moat = storedMoat();
+    };
+    const takeShare = () => {
+      const cost = Math.max(1, Math.ceil(quote.price));
+      if (coins() < cost) return msg(`You need ${cost} coins for one share. Your purse has ${coins()}.`, 'bad');
+      invRemove('coins', cost);
+      const prev = S.wire && S.wire.symbol === quote.symbol ? S.wire : null;
+      S.wire = {
+        symbol: quote.symbol, name: quote.name,
+        shares: (prev ? prev.shares : 0) + 1,
+        cost: (prev ? prev.cost : 0) + cost,
+        price: quote.price, mark: quote.price,
+      };
+      remember(quote);
+      S.guild.choice = 'buy';
+      sfx('coin');
+      msg(`You buy 1 share of ${quote.symbol} for ${cost} coins at the delayed print ${fmt2(quote.price)}.`, '', 'money');
+      markDirty('all'); paint(); persistSave(true);
+    };
+    body.onclick = e => {
+      const b = e.target.closest('button'); if (!b || b.disabled) return;
+      if (b.dataset.guide !== undefined) { guide = !guide; paint(); return; }
+      if (b.dataset.pass !== undefined) {
+        if (quote) remember(quote);
+        S.guild.choice = 'pass';
+        S.guild.moat = storedMoat();
+        msg('You pass. The function bar stays in the save.', '', 'game');
+        markDirty('all'); paint(); persistSave(true);
+        return;
+      }
+      if (b.dataset.buy === undefined || !quote) return;
+      takeShare();
+    };
+    paint();
+    fetch('/api/market/quote', { headers: { accept: 'application/json' } })
+      .then(async res => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || typeof data.price !== 'number') throw new Error('no quote');
+        quote = data;
+        remember(quote);
+        if (S.wire && S.wire.symbol === quote.symbol) { S.wire.mark = quote.price; S.wire.name = quote.name; }
+        failed = false;
+        paint();
+        persistSave(true);
+      })
+      .catch(() => { failed = true; quote = null; paint(); });
+    return paint;
+  });
+}
 function moatOnChoice(deal) {
   const n = fmt(deal.stake);
   const line = {
@@ -2998,6 +3093,12 @@ function drawObject(c, o, t) {
   const shadow = (w = 13) => { c.fillStyle = 'rgba(0,0,0,.28)'; ell(c, cx, Y + TS - 4, w, 4); c.fill(); };
   c.lineJoin = 'round';
   switch (o.type) {
+    case 'guilddesk': {
+      shadow(14); c.fillStyle = '#4a311c'; c.fillRect(X + 5, Y + 16, 3, 13); c.fillRect(X + 24, Y + 16, 3, 13);
+      c.fillStyle = '#c4a15a'; rr(c, X + 2, Y + 8, 28, 10, 2); c.fill(); c.strokeStyle = '#5b4419'; c.lineWidth = 1.2; c.stroke();
+      c.fillStyle = '#1a120b'; rr(c, X + 4, Y + 0, 24, 9, 2); c.fill();
+      ['#e4c27a', '#f3e2b0', '#e4c27a'].forEach((col, i) => { c.fillStyle = col; c.fillRect(X + 6 + i * 7, Y + 2, 5, 5); });
+      break; }
     case 'investordesk': {
       shadow(14); c.fillStyle = '#4a311c'; c.fillRect(X + 5, Y + 16, 3, 13); c.fillRect(X + 24, Y + 16, 3, 13);
       c.fillStyle = '#8a6230'; rr(c, X + 2, Y + 8, 28, 10, 2); c.fill(); c.strokeStyle = '#5b4419'; c.lineWidth = 1.2; c.stroke();
@@ -3267,6 +3368,7 @@ function renderPanel(force) {
       <tr><td>Purse</td><td>${fmt(coins())}</td></tr><tr><td>Savings (${S.vault ? '5%' : '2%'} APY)</td><td>${fmt2(S.bank)}</td></tr><tr><td>Investments</td><td>${fmt2(pv)}</td></tr>
       ${S.wire && S.wire.shares ? `<tr><td>${esc(S.wire.name || S.wire.symbol)} (${esc(S.wire.symbol)})</td><td>${S.wire.shares} share${S.wire.shares > 1 ? 's' : ''} · ${fmt2(wireValue())}</td></tr>` : ''}
       ${investorBook().filter(d => d.choice === 'buy').map(d => `<tr><td>${esc(d.short)} (lesson)</td><td>${fmt(d.cost)}</td></tr>`).join('')}
+      ${S.guild && S.guild.print ? `<tr><td>Guildhall ${esc(S.guild.print.symbol || '')}</td><td>${S.guild.choice === 'buy' ? 'bought' : S.guild.choice === 'pass' ? 'passed' : 'print'} · ${fmt2(S.guild.print.price)}</td></tr>` : ''}
       <tr><td>Debt</td><td class="${debt ? 'neg' : ''}">${debt ? '−' + fmt2(debt) : '0'}</td></tr><tr class="sum"><td>Net worth</td><td>${fmt2(nw)}</td></tr>
       <tr><td>In month-1 prices</td><td>${fmt2(nw / S.priceIndex)}</td></tr></tbody></table>
       <canvas id="nwchart" aria-label="Net worth history"></canvas><div class="legend"><span><i style="background:#d9b052"></i>Net worth</span><span><i style="background:#5ec2b1"></i>In month-1 prices</span></div>
