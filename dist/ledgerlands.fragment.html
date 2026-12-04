@@ -1600,6 +1600,9 @@ function msg(html, cls = '', cat) {
 function explain(term, def, here, next) {
   return `<aside class="lesson"><b>${term}</b><p>${def}</p><p><span class="k">In this town.</span> ${here}</p><p><span class="k">Next.</span> ${next}</p></aside>`;
 }
+function concept(term, line) {
+  return `<aside class="lesson"><b>${esc(term)}</b><p>${line}</p></aside>`;
+}
 function lesson(title, text) {
   msg(`<b>Lesson · ${esc(title)}:</b> ${text}`, 'lesson');
   const plain = text.replace(/<[^>]+>/g, '');
@@ -2271,6 +2274,7 @@ function openInvestorDesk() {
         <p class="note">${esc(kicker)} · ${book.length + 1} of ${INVESTOR_DEALS.length}</p>
         <p><b>${esc(deal.name)}</b> · ${esc(deal.when)}. ${esc(deal.real)} The town stake is <b>${fmt(deal.stake)} coins</b>. Your purse holds ${fmt(coins())}.</p>
         <div class="stats">${deal.stats.map(([k, v]) => `<div class="stat"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
+        ${moatOnChoice(deal)}
         <div class="choice stack">
           <button class="pbtn primary" data-buy="1" ${coins() < deal.stake ? 'disabled' : ''}>${deal.style === 'mistake' ? 'Buy it anyway' : 'Buy'} · ${fmt(deal.stake)} coins<small>${esc(deal.next)}</small></button>
           <button class="pbtn" data-pass="1">Pass</button>
@@ -2303,6 +2307,19 @@ function openInvestorDesk() {
     return paint;
   });
 }
+function moatOnChoice(deal) {
+  const n = fmt(deal.stake);
+  const line = {
+    brk: `An economic moat is what keeps a customer from leaving for a cheaper lookalike. This mill has none. The cheapness is one puff, not a reason to stay. Buy that puff for ${n} coins, or pass.`,
+    nico: `An economic moat is what keeps a customer from leaving. Float is not a moat. It is cash held between the premium and the claim, and it helps only if underwriting does not lose money. Buy the insurer for ${n} coins, or pass.`,
+    sees: `An economic moat is what keeps a customer from leaving when the price rises a little. See’s moat is the brand: people want that box. Buy and hold if ${n} coins is a fair price for that reason, or pass.`,
+    ko: `An economic moat is what keeps a customer from leaving. This one is wide: people ask for the drink by name, and a rival has to rebuild the habit and the route to the shelf. Buy and hold for ${n} coins, or pass.`,
+    dexter: `An economic moat is what keeps a customer from leaving. These shoes could be copied, so there is no moat. Paying with stock gives away a claim on a business that has one. Buy it anyway for ${n} coins, or pass.`,
+    bnsf: `An economic moat is what keeps a customer from switching. A second railroad beside this track would cost a fortune, so the track is the moat. Buy and hold for ${n} coins, or pass.`,
+    aapl: `An economic moat is what keeps a customer from leaving. Here the moat is the ecosystem: photos, apps, and habits already live in one place, so leaving is a chore. Buy and hold for ${n} coins, or pass.`,
+  }[deal.id];
+  return line ? concept('Economic moat', line) : '';
+}
 function quoteWhen(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'the last print';
@@ -2322,7 +2339,6 @@ function openQuoteDesk() {
       const held = S.wire && S.wire.symbol === quote.symbol ? S.wire : null;
       const side = quote.price > quote.average ? 'above' : quote.price < quote.average ? 'below' : 'on';
       const earn = quote.earnings == null ? 'The feed did not include trailing earnings.' : `Trailing earnings are ${fmt2(quote.earnings)} dollars a share${quote.earningsAsOf ? `, reported ${quote.earningsAsOf}` : ''}.`;
-      const multiple = quote.multiple == null ? 'There is no price-to-earnings multiple on this print.' : `${fmt2(quote.price)} divided by ${fmt2(quote.earnings)} is ${quote.multiple.toFixed(1)} times those earnings.`;
       body.innerHTML = `
         <div class="stats">
           <div class="stat"><span>Delayed price</span><b>${fmt2(quote.price)}</b></div>
@@ -2331,18 +2347,16 @@ function openQuoteDesk() {
           <div class="stat"><span>${quote.averageDays}-day average</span><b>${fmt2(quote.average)}</b></div>
         </div>
         <p class="note">${held ? `You hold <b>${held.shares}</b> share${held.shares > 1 ? 's' : ''} of ${esc(quote.symbol)}, paid ${fmt(held.cost)} coins. Your purse holds ${fmt(coins())}.` : `You hold none of this share. Your purse holds ${fmt(coins())}.`}</p>
+        ${concept('Price', `A price is the last amount a buyer and a seller both accepted. ${fmt2(quote.price)} is that print for ${esc(quote.name)}, and it is delayed, so it is not a trade happening now. The ${quote.averageDays}-day average of closes is ${fmt2(quote.average)}, and this print is ${side} it. One share is ${fmt(cost)} coins, rounded up. Buy it, or skip.`)}
+        ${concept('Earnings multiple', quote.multiple == null
+          ? `An earnings multiple is the price divided by trailing earnings per share. ${earn} There is no multiple on this print, so the choice is the price alone. Buy one share, or skip.`
+          : `An earnings multiple is the price divided by trailing earnings per share. ${fmt2(quote.price)} ÷ ${fmt2(quote.earnings)} = ${quote.multiple.toFixed(1)}×. You would pay ${quote.multiple.toFixed(1)} dollars for each dollar of recent earnings. A higher multiple is a richer price for the same earnings. Buy one share, or skip.`)}
         <div class="choice stack">
           <button class="pbtn primary" data-buy="1" ${coins() < cost ? 'disabled' : ''}>Buy 1 share · ${fmt(cost)} coins<small>One share of ${esc(quote.symbol)}, rounded up from ${fmt2(quote.price)} dollars.</small></button>
           <button class="pbtn" data-skip>Skip</button>
         </div>
         <p><b>${esc(quote.name)}</b> (${esc(quote.symbol)}) · last print ${esc(quoteWhen(quote.asOf))}. A delayed public price, not a live quote.</p>
-        <canvas data-spark="wire" aria-label="Recent daily closes"></canvas>
-        ${explain(
-          'Price, earnings, and a moving average',
-          'A delayed price is the last trade a public feed has posted. A multiple is that price divided by trailing earnings per share. A moving average is the average of recent daily closes, which smooths a single day’s jump.',
-          `${esc(quote.name)} last printed at ${fmt2(quote.price)}. ${earn} ${multiple} The ${quote.averageDays}-day average is ${fmt2(quote.average)}, and the price is ${side} it.`,
-          held ? `Buy another share for ${cost} coins, or skip.` : `Buy one share for ${cost} coins, or skip.`
-        )}`;
+        <canvas data-spark="wire" aria-label="Recent daily closes"></canvas>`;
       const cv = body.querySelector('canvas[data-spark="wire"]');
       if (cv) sparkline(cv, quote.closes, '#1d7c84');
     };
