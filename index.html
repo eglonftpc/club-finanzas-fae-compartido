@@ -105,6 +105,23 @@
   </div>
 
   <div id="title" hidden>
+    <div class="title-card" id="title-account" hidden>
+      <div class="crest" aria-hidden="true"><span>L</span></div>
+      <div class="logo">Ledgerlands</div>
+      <p class="tagline">Sign in with email. This town keeps one save for you.</p>
+      <form id="account-form" class="account-form">
+        <label for="a-email">Email</label>
+        <input id="a-email" type="email" autocomplete="username" required maxlength="254" spellcheck="false">
+        <label for="a-password">Password</label>
+        <input id="a-password" type="password" autocomplete="current-password" required minlength="8" maxlength="72">
+        <p id="a-error" class="account-error" hidden></p>
+        <div class="title-btns">
+          <button type="submit" id="a-signin" class="pbtn big primary">Sign in</button>
+          <button type="button" id="a-create" class="pbtn big">Create account</button>
+        </div>
+      </form>
+      <p class="small"><button type="button" id="a-local" class="textlink">Play on this browser only</button></p>
+    </div>
     <div class="title-card" id="title-main">
       <div class="crest" aria-hidden="true"><span>L</span></div>
       <div class="logo">Ledgerlands</div>
@@ -114,6 +131,7 @@
         <button id="t-new" class="pbtn big">New game</button>
       </div>
       <p class="small" id="t-saveinfo"></p>
+      <p class="small"><button type="button" id="t-signout" class="textlink" hidden>Sign out</button></p>
     </div>
     <div class="title-card creator" id="title-create" hidden>
       <h2>Create your townsperson</h2>

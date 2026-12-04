@@ -771,6 +771,19 @@ kbd {
 .tagline { margin: 12px auto 22px; max-width: 34ch; font-size: 1.08em; line-height: 1.45; color: var(--ink-soft); text-wrap: balance; }
 .title-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .title-card .small { margin: 14px 0 0; font-size: .84em; color: var(--ink-soft); }
+.account-form { display: flex; flex-direction: column; gap: 8px; text-align: left; max-width: 360px; margin: 0 auto 4px; }
+.account-form label { font-weight: 750; font-size: .75em; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-soft); }
+.account-form input {
+  padding: 9px 12px; border-radius: 10px;
+  border: 1px solid var(--parch-3); background: #fffaf0;
+  font: inherit; font-size: 1.02em; color: var(--ink);
+}
+.account-form .title-btns { margin-top: 8px; }
+.account-error { margin: 2px 0 0; color: #8a2e24; font-weight: 650; text-align: center; }
+.textlink {
+  background: none; border: 0; padding: 0; color: #6b4a16;
+  font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer;
+}
 .creator { width: min(680px, 100%); text-align: left; }
 .creator h2 { margin: 0 0 14px; font-family: var(--f-display); font-weight: 560; font-size: 2em; color: #5a3814; text-align: center; }
 .creator-grid { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 18px; margin-bottom: 18px; align-items: start; }

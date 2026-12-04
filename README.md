@@ -2,19 +2,34 @@
 
 A point-and-click market-town RPG about money. You walk around a small town, talk to its people and level six skills by actually doing the money thing: earning, budgeting, saving, investing, borrowing and learning.
 
-It runs in the browser with no build step and no dependencies.
+The town runs in the browser. With the account server, email login keeps one save per player in Postgres. Without that server, or without a hosted database, the same town still runs and saves on this browser.
 
 ## Play
 
-Open `index.html` in a browser. That's it.
-
-If you prefer a local server (some browsers restrict files opened from disk):
+Accounts, when you want one save per email:
 
 ```bash
-python3 -m http.server 5173
+npm install
+npm run account
 ```
 
-Then visit <http://localhost:5173>.
+Then visit <http://127.0.0.1:5173>. Create an account, start a new game, and Continue reads that save back. Sign out and sign in again on another visit and it is the same save.
+
+Opening `index.html` directly, or `python3 -m http.server 5173`, still plays the town. Those paths have no account server, so New game and Continue use this browser's storage.
+
+## Accounts
+
+The account server reads these environment variables. None of them belong in the browser, and none of them are committed.
+
+| Variable | What it does |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection string from Neon or Supabase. One row in `saves` per signed-in email. |
+| `DATABASE_URL_UNPOOLED` | Direct connection for `npm run migrate` when `DATABASE_URL` goes through a pooler. |
+| `PORT` | Account server port. Defaults to `5173`. |
+
+Leave `DATABASE_URL` unset and the server uses a local Postgres-compatible database in the process, so login, New game, and Continue still work on this machine. See `.env.example`. Do not commit a `.env` file.
+
+`npm run migrate` applies `migrations/` when `DATABASE_URL` is set, and does nothing when it is not. The account server also creates the tables on startup.
 
 ## What's in the game
 
@@ -55,6 +70,9 @@ styles.css          all styling (ink, gilt and ledger parchment)
 src/data.js         content: skills, items, assets, budget cards, quiz, glossary
 src/game.js         engine, world, rules, UI
 scripts/bundle.mjs  makes a single-file build in dist/
+scripts/account-server.mjs  email login and the one save per player
+scripts/db.mjs      Postgres when DATABASE_URL is set, local database otherwise
+migrations/         tables for players, sessions, and saves
 ```
 
 To change what the game teaches, edit `src/data.js`. Quests live in `src/game.js` because their goals read the game state.
@@ -68,5 +86,5 @@ npm run bundle:fragment   # dist/ledgerlands.fragment.html (no <html>/<head>/<bo
 
 ## Notes
 
-- Progress is saved in the browser's local storage. Settings → Start over erases it.
+- With the account server, one save is kept per email. Settings → Start over erases that save and leaves the account. Without the server, progress stays in this browser's storage.
 - Rates, prices and events are simplified and fictional. This is a teaching game, not financial advice.

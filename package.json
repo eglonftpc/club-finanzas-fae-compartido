@@ -5,8 +5,14 @@
   "description": "A point-and-click market-town RPG about money.",
   "scripts": {
     "start": "python3 -m http.server 5173",
+    "account": "node scripts/account-server.mjs",
+    "migrate": "node scripts/migrate.mjs",
     "bundle": "node scripts/bundle.mjs",
     "bundle:fragment": "node scripts/bundle.mjs --fragment",
     "check": "node --check src/data.js && node --check src/game.js"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.14",
+    "pg": "^8.16.3"
   }
 }
