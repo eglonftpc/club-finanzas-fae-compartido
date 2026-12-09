@@ -1094,6 +1094,22 @@ function storedMoat() {
   const last = book[book.length - 1];
   return `${MOAT_WORD[last.id] || last.short} · ${last.choice === 'buy' ? 'bought' : 'passed'}`;
 }
+function guildNote(print, quiet) {
+  if (!print || typeof print.price !== 'number') return '';
+  const cost = Math.max(1, Math.ceil(print.price));
+  const purse = coins();
+  const afford = purse >= cost
+    ? `This purse holds ${fmt(purse)} and can pay ${fmt(cost)} coins for one share.`
+    : `This purse holds ${fmt(purse)} and cannot pay ${fmt(cost)} coins for one share.`;
+  const mult = print.multiple != null
+    ? `The earnings multiple is ${Number(print.multiple).toFixed(1)}×, that last price divided by trailing earnings${typeof print.earnings === 'number' ? ` of ${fmt2(print.earnings)} a share` : ''}.`
+    : 'There is no earnings multiple on this print, because trailing earnings are not a positive number.';
+  const days = print.averageDays || 20;
+  const avg = typeof print.average === 'number'
+    ? `The last price sits ${print.price > print.average ? 'above' : print.price < print.average ? 'below' : 'level with'} the ${days}-day average of ${fmt2(print.average)}.`
+    : `The ${days}-day average is not on this print.`;
+  return `<aside class="research"><b>Research note</b><p>The last price is ${fmt2(print.price)}. ${mult} ${avg} The moat already stored is ${esc(storedMoat())}. One share rounds up to ${fmt(cost)} coins. ${afford}${quiet ? ' The wire is quiet, so buy stays shut.' : ''}</p></aside>`;
+}
 function guildGuide() {
   return [
     concept('Last price', 'A last price is the newest trade a public tape has posted for this name. LAST on the bar is that print. Buy pays town coins for one share, rounded up. Pass leaves the purse alone.'),
@@ -1121,6 +1137,7 @@ function openGuildhall() {
           <div class="stat"><span>MOAT</span><b>${esc(moat)}</b></div>
         </div>
         <p>${print ? `<b>${esc(print.name || print.symbol)}</b> (${esc(print.symbol)})${print.asOf ? ` · last print ${esc(quoteWhen(print.asOf))}` : ''}.` : 'No delayed print is in the save yet.'} ${quiet ? 'The wire is quiet. LAST and MULT stay on the saved print, and buy stays shut.' : live ? 'This print is delayed, not a trade happening now.' : 'Asking the wire for the delayed print…'} Your purse holds ${fmt(coins())}.${print && live ? ` One share is <b>${fmt(cost)} coins</b>, rounded up.` : ''}${S.guild.choice ? ` You ${S.guild.choice === 'buy' ? 'bought' : 'passed'} this reading.` : ''}</p>
+        ${guildNote(print, quiet)}
         <div class="choice stack">
           <button class="pbtn" data-guide="1">${guide ? 'Close the guide' : 'Open the guide'}</button>
           <button class="pbtn primary" data-buy="1" ${!live || coins() < cost ? 'disabled' : ''}>Buy 1 share${live ? ` · ${fmt(cost)} coins` : ''}</button>
@@ -1130,7 +1147,7 @@ function openGuildhall() {
       body.scrollTop = 0;
     };
     const remember = q => {
-      S.guild.print = { symbol: q.symbol, name: q.name, price: q.price, earnings: q.earnings, multiple: q.multiple, asOf: q.asOf };
+      S.guild.print = { symbol: q.symbol, name: q.name, price: q.price, earnings: q.earnings, multiple: q.multiple, average: q.average, averageDays: q.averageDays, asOf: q.asOf };
       S.guild.moat = storedMoat();
     };
     const takeShare = () => {
